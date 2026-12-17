@@ -11,11 +11,8 @@
 --   VERIFY      NetworkIsSessionStarted (FiveM name; treated as started when missing)
 --   VERIFY      SetGameKeyboardBlocked (VI:MP; documented in the docs' input section, but not
 --               in the scripting-layer list of docs/natives-named.json)
---   VERIFY      Citizen.InvokeNative with GTA VI's DISABLE_CONTROL_ACTION
---               (0xF863094301664992, "verified" in natives-named.json). VI:MP only allows
---               native ids on its allow-list and raises a Lua error for others; that error
---               switches the feature off. Control names are hashed with GetHashKey, as in
---               the docs' example GetHashKey('INPUT_ENTER'); the names themselves are VERIFY.
+--   NEWER       SetGameMouseBlocked (VI:MP, after 0.3.4: the game reads no mouse while set).
+--               Called only when it exists; older clients go without it.
 
 RPChatClient = RPChatClient or {}
 RPChatClient.Engine = {}
@@ -163,40 +160,9 @@ function E.blockKeyboard(on)
     return call('SetGameKeyboardBlocked', on == true) ~= false
 end
 
-local DISABLE_CONTROL_ACTION = 0xF863094301664992
-local controlsBroken = false
-
--- Hashes control names once. Numbers are taken as hashes already.
-function E.controlHashes(names)
-    local out = {}
-    if type(names) ~= 'table' then return out end
-    for _, n in ipairs(names) do
-        if type(n) == 'number' then
-            out[#out + 1] = math.tointeger(n)
-        elseif type(n) == 'string' and E.has('GetHashKey') then
-            local ok, h = pcall(GetHashKey, n)
-            if ok and math.tointeger(h) then out[#out + 1] = h end
-        end
-    end
-    return out
-end
-
--- Disables the given controls for this frame. Returns false (and stays off) if VI:MP
--- refuses the native, so the per-frame loop can stop.
-function E.disableControls(hashes)
-    if controlsBroken then return false end
-    if not (Citizen and type(Citizen.InvokeNative) == 'function') then
-        controlsBroken = true
-        E.log('Citizen.InvokeNative unavailable: the game camera keeps moving while the chat is open')
-        return false
-    end
-    for _, h in ipairs(hashes) do
-        local ok, err = pcall(Citizen.InvokeNative, DISABLE_CONTROL_ACTION, 0, h, true)
-        if not ok then
-            controlsBroken = true
-            E.log('cannot disable game controls (' .. tostring(err) .. '): the camera keeps moving while the chat is open')
-            return false
-        end
-    end
-    return true
+-- Stops the game reading the mouse: no camera turning, clicks or wheel while the chat has
+-- the cursor (VI:MP). Returns false when this VI:MP does not have it yet.
+function E.blockMouse(on)
+    if not E.has('SetGameMouseBlocked') then return false end
+    return call('SetGameMouseBlocked', on == true) ~= false
 end

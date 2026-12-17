@@ -45,7 +45,7 @@ Every engine call goes through one of two adapter files: `server/adapter.lua` (`
 | Function references passed across resources (`registerCommand`, `on`, `registerTransform` from another resource) | Use the server events in [Events](#events) instead |
 | `NetworkIsSessionStarted` (client) | Treated as started |
 | A hidden native chat (`vimp_ui_chat off`) does not keep the `T` key for itself | Change `ui.openKey` |
-| `SetGameKeyboardBlocked` and `Citizen.InvokeNative(DISABLE_CONTROL_ACTION, …)` with `INPUT_*` control names stop the game camera and keys while the chat is open | The camera may still turn; the window can be moved with the arrow keys instead |
+| `SetGameKeyboardBlocked` and `SetGameMouseBlocked` keep the keys and the mouse from the game while the chat is open | `SetGameMouseBlocked` is newer than VI:MP 0.3.4: without it the client logs one line, the camera may turn, and the window can be moved with the arrow keys instead |
 | WebView2 inside the game allows `speechSynthesis`, `navigator.clipboard` and `<a download>` | Each one is feature-detected and has a fallback (see [Accessibility](#accessibility) and [Local chat log](#local-chat-log)) |
 
 **Not available, so not used:**
@@ -109,9 +109,9 @@ It works with no configuration. With my-mod running, names are character names a
 
 **The window.** It starts locked: no frame, no title bar, no buttons, only the messages and the input line, with the current channel shown as a coloured label before it (Tab changes it) and a faint âš™ after it. To move, resize or restyle it, unlock it with `/chatlayout` or in settings. A dashed frame with a move bar appears; drag any of its four corners to resize.
 
-Moving the mouse also turns the game camera, so the window can be laid out without it: while unlocked, **arrow keys** move the window, **Shift+arrows** resize it, **Ctrl** makes the step one pixel, **Enter** locks it and **Tab** goes back to typing.
+On a VI:MP without `SetGameMouseBlocked`, moving the mouse also turns the game camera, so the window can be laid out without it too: while unlocked, **arrow keys** move the window, **Shift+arrows** resize it, **Ctrl** makes the step one pixel, **Enter** locks it and **Tab** goes back to typing.
 
-**Game input while the chat is open.** `ui.blockGameInput` stops the game reacting while the chat has focus. Typed keys are kept from the game with VI:MP's `SetGameKeyboardBlocked`. The camera, attack, aim and weapon-wheel controls are disabled every frame through GTA VI's `DISABLE_CONTROL_ACTION`, but only while the chat is open. Neither has been confirmed in game. The control names are guesses in RAGE's `INPUT_*` style; if the camera still turns, find the ids with `debug 1` and the console command `controls`, then add them to `ui.blockGameInput.controls` as numbers. If VI:MP refuses the native, the client logs it once and carries on, and the arrow keys still work. Lock it again with the bar's Lock button or `/chatlayout`. While locked, appearance and layout settings cannot be changed by accident.
+**Game input while the chat is open.** `ui.blockGameInput` stops the game reacting while the chat has focus. Typed keys are kept from the game with VI:MP's `SetGameKeyboardBlocked`, and the mouse (camera, clicks, wheel) with `SetGameMouseBlocked`, both released when the chat closes. VI:MP also keeps the mouse from the game by itself while a page holds the cursor; the chat asks anyway, so it does not depend on how the page takes the focus. A VI:MP that does not have `SetGameMouseBlocked` yet logs one line, and the arrow keys still work. Neither has been confirmed in game yet. Lock it again with the bar's Lock button or `/chatlayout`. While locked, appearance and layout settings cannot be changed by accident.
 
 **Keys in the chat window:**
 

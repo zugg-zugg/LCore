@@ -165,29 +165,26 @@ end
 
 -- While the chat has focus the game should not react: no walking from typed keys, and no
 -- camera turning, punching or shooting while the mouse drags the window. See
--- ui.blockGameInput in config.lua. The loop runs only while the chat is open.
-local inputLoop = false
+-- ui.blockGameInput in config.lua. VI:MP holds both until they are released (or the
+-- resource stops), so nothing runs per frame.
+local mouseMissingSaid = false
 
 local function holdGameInput()
     local cfg = state.config.ui.blockGameInput
     if type(cfg) ~= 'table' or cfg.enabled == false then return end
     if cfg.keyboard ~= false then E.blockKeyboard(true) end
-    if inputLoop then return end
-    local hashes = E.controlHashes(cfg.controls)
-    if #hashes == 0 then return end
-    inputLoop = true
-    E.thread(function()
-        while state.open do
-            if not E.disableControls(hashes) then break end
-            E.wait(0)
-        end
-        inputLoop = false
-    end)
+    if cfg.mouse ~= false and not E.blockMouse(true) and not mouseMissingSaid then
+        mouseMissingSaid = true
+        E.log('this VI:MP has no SetGameMouseBlocked: the camera may turn while the chat is open '
+            .. '(the window can still be moved with the arrow keys)')
+    end
 end
 
 local function releaseGameInput()
     local cfg = state.config and state.config.ui.blockGameInput
-    if type(cfg) == 'table' and cfg.enabled ~= false and cfg.keyboard ~= false then E.blockKeyboard(false) end
+    if type(cfg) ~= 'table' or cfg.enabled == false then return end
+    if cfg.keyboard ~= false then E.blockKeyboard(false) end
+    if cfg.mouse ~= false then E.blockMouse(false) end
 end
 
 local function setOpen(on)

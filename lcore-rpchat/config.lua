@@ -410,22 +410,13 @@ RPChat.Config = {
         -- While the chat is open the game should not react to the mouse and keyboard, so
         -- moving or resizing the window does not swing the camera or move the character.
         --   keyboard  stop the game reading keys (VI:MP SetGameKeyboardBlocked)
-        --   controls  game controls disabled every frame while the chat is open, by name
-        --             (hashed like GetHashKey('INPUT_ENTER')) or by hash number. GTA VI's
-        --             control names are not documented yet: with `debug 1`, the console
-        --             command `controls` logs the active control ids for 15 s, so ids that
-        --             still get through can be added here as numbers.
-        -- If VI:MP refuses the native, the client logs it once and carries on without.
+        --   mouse     stop the game reading the mouse: camera, clicks and wheel
+        --             (VI:MP SetGameMouseBlocked; an older VI:MP without it logs it once)
         -- Players can still move and resize the window from the keyboard (see README).
         blockGameInput = {
             enabled = true,
             keyboard = true,
-            controls = {
-                'INPUT_LOOK_LR', 'INPUT_LOOK_UD',            -- camera
-                'INPUT_ATTACK', 'INPUT_AIM',                 -- clicks
-                'INPUT_NEXT_WEAPON', 'INPUT_PREV_WEAPON',    -- mouse wheel
-                'INPUT_SELECT_WEAPON', 'INPUT_NEXT_CAMERA', 'INPUT_LOOK_BEHIND',
-            },
+            mouse = true,
         },
         -- The window starts locked: no frame, no handles, just the messages and the input
         -- line. Players unlock it from settings or with /chatlayout to move or restyle it.
