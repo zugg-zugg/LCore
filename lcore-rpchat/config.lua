@@ -421,6 +421,10 @@ RPChat.Config = {
         -- The window starts locked: no frame, no handles, just the messages and the input
         -- line. Players unlock it from settings or with /chatlayout to move or restyle it.
         startLocked = true,
+        -- Enter sends the line and closes the chat, so the player is straight back in the game
+        -- (Enter on an empty box closes it too); T opens it again. false keeps it open after
+        -- sending, until Esc.
+        closeOnSend = true,
         maxQueued = 10,             -- speech queue length
         snapping = { edgePx = 18, gridPx = 10 },
 

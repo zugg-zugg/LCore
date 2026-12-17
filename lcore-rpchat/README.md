@@ -105,7 +105,7 @@ It works with no configuration. With my-mod running, names are character names a
 
 ## Using it
 
-**Opening the chat.** Press **T** (the server default, which players can rebind). Enter sends. Esc closes. Messages fade after a while when the window is closed.
+**Opening the chat.** Press **T** (the server default, which players can rebind). Enter sends the line and closes the chat, so you are straight back in the game; press T again for the next line (`ui.closeOnSend = false` keeps it open after sending). Enter on an empty box also closes it. Esc closes. Messages fade after a while when the window is closed.
 
 **The window.** It starts locked: no frame, no title bar, no buttons, only the messages and the input line, with the current channel shown as a coloured label before it (Tab changes it) and a faint âš™ after it. To move, resize or restyle it, unlock it with `/chatlayout` or in settings. A dashed frame with a move bar appears; drag any of its four corners to resize.
 
@@ -117,7 +117,7 @@ On a VI:MP without `SetGameMouseBlocked`, moving the mouse also turns the game c
 
 | Key | Action |
 |---|---|
-| Enter | Send. With an empty box, sends the next queued line |
+| Enter | Send and close the chat. With an empty box, sends the next queued line, or just closes when nothing is queued. The chat's own commands (`/chatlayout`, `/search`...) keep it open |
 | Shift+Enter | Add the line to the speech queue instead of sending it |
 | Up / Down | Previous lines you sent |
 | Tab / Shift+Tab | Cycle the channel menu (where plain text goes) |

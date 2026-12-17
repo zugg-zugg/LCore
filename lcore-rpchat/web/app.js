@@ -617,20 +617,23 @@
     return true;
   }
 
+  // Returns true when the line went to the server, false for nothing or a command of the page
+  // itself (/chatlayout, /search...), which opens something in the chat.
   function send(text) {
     text = text.trim();
-    if (!text) return;
+    if (!text) return false;
     if (localCommand(text)) {
       S.inputHistory.push(text);
       if (S.inputHistory.length > 50) S.inputHistory.shift();
       S.historyPos = -1;
-      return;
+      return false;
     }
     post('send', { text, channel: el.channel.value, replyTo: S.replyTo && feature('replies') ? S.replyTo.id : null });
     S.inputHistory.push(text);
     if (S.inputHistory.length > 50) S.inputHistory.shift();
     S.historyPos = -1;
     cancelReply();
+    return true;
   }
 
   function renderQueue() {
@@ -670,17 +673,25 @@
     renderQueue();
   }
 
+  // Enter: sends the line (or, with an empty box, the next queued one). With ui.closeOnSend the
+  // chat then closes, as does Enter on an empty box with nothing queued, so the player is back
+  // in the game at once; T opens it again. A command of the page itself keeps it open.
   function submitInput() {
     const text = el.input.value;
+    let sent = false;
+    let nothing = false;
     if (text.trim()) {
-      send(text);
+      sent = send(text);
       el.input.value = '';
     } else if (S.queue.length) {
-      send(S.queue.shift());
+      sent = send(S.queue.shift());
       renderQueue();
+    } else {
+      nothing = true;
     }
     updateCounter();
     setTyping(false);
+    if ((sent || nothing) && S.cfg.ui.closeOnSend !== false) closeChat();
   }
 
   el.input.addEventListener('input', () => {
