@@ -1,0 +1,11 @@
+# Local VI:MP install, game server binaries, database and keys (never publish these)
+LOCALSERVER/
+*.db
+*.db-wal
+*.db-shm
+resources.key
+server-logs/
+
+# Tooling
+node_modules/
+*.log

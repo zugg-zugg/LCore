@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>my-mod</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- Full-screen flow: login, character select, character creation, spawning -->
+  <section id="screen" class="hidden">
+    <div class="brand">
+      <h1 id="brand-title"></h1>
+      <p id="brand-tagline" class="muted"></p>
+    </div>
+
+    <div id="view-auth" class="view card narrow">
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" data-tab="login">Log in</button>
+        <button type="button" class="tab" data-tab="register">Create account</button>
+      </div>
+      <form id="auth-form" autocomplete="off" novalidate>
+        <label class="field">
+          <span>Username</span>
+          <input id="auth-username" name="username" maxlength="20" spellcheck="false">
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input id="auth-password" name="password" type="password" maxlength="72">
+        </label>
+        <label class="field register-only">
+          <span>Confirm password</span>
+          <input id="auth-confirm" name="confirm" type="password" maxlength="72">
+        </label>
+        <p class="hint register-only" id="auth-rules"></p>
+        <p id="auth-msg" class="msg" role="alert"></p>
+        <button id="auth-submit" class="btn primary block" type="submit">Log in</button>
+      </form>
+    </div>
+
+    <div id="view-select" class="view wide">
+      <div class="view-head">
+        <div>
+          <h2>Characters</h2>
+          <p class="muted" id="select-sub"></p>
+        </div>
+        <button type="button" class="btn ghost" id="btn-logout">Log out</button>
+      </div>
+      <div id="char-list" class="char-grid"></div>
+    </div>
+
+    <div id="view-create" class="view card">
+      <div class="view-head">
+        <h2>New character</h2>
+        <button type="button" class="btn ghost" id="btn-create-back">Back</button>
+      </div>
+      <form id="create-form" autocomplete="off" novalidate>
+        <div class="row">
+          <label class="field">
+            <span>First name</span>
+            <input name="firstName" maxlength="16" spellcheck="false">
+            <small class="field-error"></small>
+          </label>
+          <label class="field">
+            <span>Last name</span>
+            <input name="lastName" maxlength="16" spellcheck="false">
+            <small class="field-error"></small>
+          </label>
+        </div>
+        <div class="row">
+          <label class="field age">
+            <span>Age</span>
+            <input name="age" type="number" inputmode="numeric">
+            <small class="field-error"></small>
+          </label>
+          <div class="field">
+            <span>Sex</span>
+            <div id="sex-options" class="segmented"></div>
+            <small class="field-error" data-for="sex"></small>
+          </div>
+        </div>
+        <label class="field">
+          <span>Background story <em id="story-count" class="muted"></em></span>
+          <textarea name="backstory" rows="7" placeholder="Where does your character come from? What brought them here?"></textarea>
+          <small class="field-error"></small>
+        </label>
+        <p id="create-msg" class="msg" role="alert"></p>
+        <button id="create-submit" class="btn primary block" type="submit">Create character</button>
+      </form>
+    </div>
+
+    <div id="view-spawning" class="view">
+      <div class="spinner"></div>
+      <p class="muted">Entering the city&hellip;</p>
+    </div>
+
+    <p id="brand-footer" class="muted footer"></p>
+  </section>
+
+  <!-- Side panel while playing: inventory, shop, settings -->
+  <aside id="panel" class="hidden">
+    <header>
+      <h2 id="panel-title"></h2>
+      <button type="button" class="btn ghost icon" id="panel-close" aria-label="Close">&times;</button>
+    </header>
+    <div id="panel-body"></div>
+  </aside>
+
+  <div id="hud" class="hidden bottom-right">
+    <div class="hud-name" id="hud-name"></div>
+    <div class="hud-job"><i id="hud-duty"></i><span id="hud-job"></span></div>
+    <div class="hud-money">
+      <span id="hud-cash"></span>
+      <span id="hud-bank"></span>
+    </div>
+  </div>
+
+  <div id="modal" class="hidden">
+    <div class="card narrow">
+      <h3 id="modal-title"></h3>
+      <p id="modal-text" class="muted"></p>
+      <input id="modal-input" spellcheck="false">
+      <p id="modal-msg" class="msg"></p>
+      <div class="actions">
+        <button type="button" class="btn ghost" id="modal-cancel">Cancel</button>
+        <button type="button" class="btn danger" id="modal-confirm">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toasts"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

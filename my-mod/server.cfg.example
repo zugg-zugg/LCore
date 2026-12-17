@@ -1,0 +1,37 @@
+# Lines to add to server\server.cfg for local testing of my-mod.
+# The server listens on 127.0.0.1:7788 by default (the client's default target).
+
+set sv_hostname "My Roleplay Server (dev)"
+set sv_maxclients 32
+
+# Hot-reload: a started resource restarts ~300 ms after its files change. Dev only.
+set vimp_autoreload 1
+
+# Built-in chat is the text channel my-mod routes in-character chat through
+# (without the chat resource VI:MP turns chat off for everyone).
+ensure chat
+# Text-only server: comment out `ensure voice`.
+# my-mod spawns characters itself: comment out `ensure basic-gamemode`.
+
+ensure my-mod
+
+# Hide VI:MP's own player list (F3) and connection badge; also comment out `ensure playerlist`.
+setr vimp_ui_players off
+setr vimp_ui_badge off
+# Optional: name tags over players.
+#setr vimp_ui_tags off
+
+# Admin rights. Find your license with the `players` console command.
+add_ace group.admin command.givemoney allow
+add_ace group.admin command.takemoney allow
+add_ace group.admin command.giveitem allow
+add_ace group.admin command.setjob allow
+add_ace group.admin command.listchars allow
+add_ace group.admin command.resetpassword allow
+add_ace group.admin command.unlockaccount allow
+add_ace group.admin command.mymod allow
+add_ace group.admin mymod.admin allow
+#add_principal identifier.license:REPLACE_WITH_YOUR_LICENSE group.admin
+
+# In-server test suite (writes and then removes temporary rows). Dev servers only.
+set mymod_tests 1
