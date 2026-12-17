@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>LCore RPChat</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Chat window. Closed (idle) it shows only recent lines, which fade. Open and locked it
+       shows only the messages and the input line. Unlocked, it shows a frame to move and
+       resize it. -->
+  <section id="chat" class="window idle locked" aria-label="Chat" tabindex="-1">
+    <header id="bar" class="bar" title="Drag to move">
+      <span class="title">Arrows move · Shift+arrows resize · Enter locks · or drag here and the corners</span>
+      <span class="spacer"></span>
+      <button id="btnLock" title="Lock the window as it is">Lock</button>
+    </header>
+
+    <div id="log" class="log" role="log" aria-live="polite"></div>
+    <button id="newPill" class="pill hidden">New messages ↓</button>
+
+    <div id="presence" class="presence hidden" aria-live="polite"></div>
+
+    <div id="threadBar" class="bar-note hidden">
+      <span id="threadText"></span><button class="link" id="threadClose">Show all</button>
+    </div>
+    <div id="replyBar" class="bar-note hidden">
+      <span id="replyText"></span><button class="link" id="replyClose" aria-label="Cancel reply">✕</button>
+    </div>
+    <ol id="queue" class="queue hidden" aria-label="Speech queue"></ol>
+
+    <div class="input-row" id="inputRow">
+      <select id="channel" aria-label="Channel (Tab to change)" title="Channel (Tab to change)"></select>
+      <input id="input" type="text" autocomplete="off" spellcheck="true" maxlength="4096"
+             placeholder="Say something… (/ for commands)" aria-label="Message">
+      <span class="counter" id="counter"></span>
+      <button class="icon faint" id="btnSettings" title="Chat settings (/chatsettings)">⚙</button>
+    </div>
+    <div class="rz rz-nw" data-mode="nw"></div><div class="rz rz-ne" data-mode="ne"></div>
+    <div class="rz rz-sw" data-mode="sw"></div><div class="rz rz-se" data-mode="se"></div>
+  </section>
+
+  <!-- Chat log and search: /search [text] -->
+  <section id="logwin" class="panel floating hidden" aria-label="Chat log">
+    <header class="panel-head drag" title="Drag to move">
+      <h2>Chat log</h2>
+      <button class="icon" id="logClose" title="Close (Esc)">✕</button>
+    </header>
+    <div class="log-tools">
+      <input id="lSearch" type="search" placeholder="Search messages" maxlength="80" aria-label="Search messages">
+      <select id="lChannel" aria-label="Channel"><option value="">All channels</option></select>
+      <select id="lSpeaker" aria-label="Character"><option value="">Everyone</option></select>
+      <button class="icon" id="lStarred" title="Saved messages only" aria-pressed="false">★</button>
+    </div>
+    <p class="note log-source" id="lSource"></p>
+    <div id="lResults" class="results" role="list"></div>
+    <footer class="panel-foot">
+      <span class="count" id="lCount"></span>
+      <span class="spacer"></span>
+      <button id="lCopy">Copy results</button>
+      <button id="lSave">Save results (.txt)</button>
+    </footer>
+    <div class="rz rz-nw" data-mode="nw"></div><div class="rz rz-ne" data-mode="ne"></div>
+    <div class="rz rz-sw" data-mode="sw"></div><div class="rz rz-se" data-mode="se"></div>
+  </section>
+
+  <!-- Commands: /chathelp. The server sends the commands this player may use. -->
+  <section id="helpwin" class="panel floating hidden" aria-label="Chat commands">
+    <header class="panel-head drag" title="Drag to move">
+      <h2>Commands</h2>
+      <button class="icon" id="helpClose" title="Close (Esc)">✕</button>
+    </header>
+    <div class="log-tools">
+      <input id="hSearch" type="search" placeholder="Search commands" maxlength="60" aria-label="Search commands">
+    </div>
+    <p class="note log-source">Click a command to start typing it.</p>
+    <div id="hList" class="results" role="list"></div>
+    <div class="rz rz-nw" data-mode="nw"></div><div class="rz rz-ne" data-mode="ne"></div>
+    <div class="rz rz-sw" data-mode="sw"></div><div class="rz rz-se" data-mode="se"></div>
+  </section>
+
+  <!-- Settings: /chatsettings -->
+  <section id="settings" class="panel hidden" aria-label="Chat settings">
+    <header class="panel-head">
+      <h2>Chat settings</h2>
+      <button class="icon" id="settingsClose" title="Close">✕</button>
+    </header>
+    <div class="panel-body">
+      <fieldset>
+        <legend>Messages</legend>
+        <label><input type="checkbox" id="sTimestamps"> Show timestamps <span class="hint">/timestamps</span></label>
+        <label>Time format
+          <select id="sTimeFormat">
+            <option value="HH:mm">14:05</option>
+            <option value="HH:mm:ss">14:05:09</option>
+            <option value="h:mm A">2:05 PM</option>
+            <option value="h:mm:ss A">2:05:09 PM</option>
+          </select>
+        </label>
+        <label>Fade after (seconds, 0 = never) <input type="number" id="sLifetime" min="0" max="600" step="1"></label>
+        <details>
+          <summary>Channels shown in the chat window</summary>
+          <div id="sShown" class="grid2"></div>
+        </details>
+      </fieldset>
+
+      <fieldset id="sLogSet">
+        <legend>Chat log</legend>
+        <label><input type="checkbox" id="sLocalLog"> Keep a chat log on this computer</label>
+        <p class="note" id="sLogNote"></p>
+        <button id="sOpenLog">Search chat log</button>
+        <button id="sClearLog" class="danger">Delete my chat log</button>
+      </fieldset>
+
+      <fieldset>
+        <legend>Window</legend>
+        <div class="lockrow">
+          <span id="sLockState"></span>
+          <button id="sLockToggle"></button>
+        </div>
+        <p class="note">Unlock to move, resize or restyle the window. Lock it again to keep that look.</p>
+        <div class="keyrow">Open chat key: <kbd id="sKey">T</kbd>
+          <button id="sKeyChange">Change</button> <button class="link" id="sKeyReset">Server default</button>
+        </div>
+        <p class="note" id="keyNote"></p>
+      </fieldset>
+
+      <fieldset data-custom class="lockable">
+        <legend>Appearance <button class="link unlock" type="button">Unlock to change</button></legend>
+        <label>Theme <select id="sTheme"></select></label>
+        <label>Font <select id="sFont"></select></label>
+        <label>Background <input type="color" id="sBg"> <input type="range" id="sBgAlpha" min="0" max="1" step="0.05" aria-label="Background opacity"></label>
+        <label>Text <input type="color" id="sText"></label>
+        <label>Accent <input type="color" id="sAccent"></label>
+        <label>Input background <input type="color" id="sInputBg"> <input type="range" id="sInputAlpha" min="0" max="1" step="0.05" aria-label="Input opacity"></label>
+        <label><input type="checkbox" id="sShadow"> Text outline (easier to read without a background)</label>
+        <label><input type="checkbox" id="sSpeakerColors"> Give each speaker their own name colour</label>
+      </fieldset>
+
+      <fieldset data-custom class="lockable">
+        <legend>Channel colours <button class="link unlock" type="button">Unlock to change</button></legend>
+        <p class="note">The colour of each kind of message: local speech, shouts, private messages, radio, actions and so on.</p>
+        <div id="sChannelColors" class="colors"></div>
+        <button class="link" id="sResetColors">Reset all channel colours</button>
+      </fieldset>
+
+      <fieldset data-custom class="lockable">
+        <legend>Layout <button class="link unlock" type="button">Unlock to change</button></legend>
+        <label><input type="checkbox" id="sSnapEdges"> Snap to screen edges</label>
+        <label><input type="checkbox" id="sSnapGrid"> Snap to grid</label>
+        <button id="sResetLayout">Reset window position</button>
+      </fieldset>
+
+      <fieldset>
+        <legend>Accessibility</legend>
+        <label>Text size <input type="range" id="sScale" min="0.75" max="2" step="0.05"> <span id="sScaleOut"></span></label>
+        <label><input type="checkbox" id="sContrast"> High contrast</label>
+        <label><input type="checkbox" id="sTts"> Read messages aloud</label>
+        <div id="ttsOptions">
+          <label>Speed <input type="range" id="sTtsRate" min="0.5" max="2" step="0.1"></label>
+          <label>Voice <select id="sTtsVoice"><option value="">Default</option></select></label>
+          <div id="sTtsChannels" class="grid2"></div>
+          <p class="note" id="ttsNote"></p>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Privacy</legend>
+        <label><input type="checkbox" id="sShareTyping"> Show nearby players when I am typing</label>
+      </fieldset>
+    </div>
+  </section>
+
+  <div id="copyModal" class="modal hidden" role="dialog" aria-label="Copy text">
+    <div class="modal-box">
+      <p>Press Ctrl+C to copy, then close.</p>
+      <textarea id="copyText" readonly></textarea>
+      <button id="copyClose">Close</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+  <div id="snapGuide" class="snap-guide hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

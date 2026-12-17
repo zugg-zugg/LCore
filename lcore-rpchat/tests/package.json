@@ -1,0 +1,14 @@
+{
+  "name": "lcore-rpchat-tests",
+  "private": true,
+  "description": "Offline tests for lcore-rpchat: real Lua 5.4 (wasmoon) and real SQLite (node:sqlite).",
+  "scripts": {
+    "test": "node run.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "wasmoon": "^1.16.0"
+  }
+}

@@ -1,0 +1,18 @@
+# ---------------------------------------------------------------- LCore RPChat
+# Hide VI:MP's own chat window; RPChat draws its own. Keep `ensure chat`: its join/leave/
+# death lines (chat:addMessage) then appear inside the RPChat window as system lines.
+setr vimp_ui_chat off
+
+# With my-mod: switch its basic chat module off so the two do not both handle /me, /pm...
+set mymod_modules_off "chat"
+
+ensure lcore-rpchat
+
+# Staff permissions (see config.lua for the full list).
+add_ace group.admin rpchat.admin allow
+#add_ace group.moderator rpchat.mute allow
+#add_ace group.moderator rpchat.logs allow
+
+# Standalone servers (no framework): department membership by ACE.
+#add_ace group.police rpchat.department.police allow
+#add_ace group.ems rpchat.department.ems allow
