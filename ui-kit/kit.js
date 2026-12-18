@@ -39,6 +39,8 @@
     info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
     keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
     grip: '<path d="M9 3 3 9M9 6 6 9"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    tabs: '<path d="M3 8V5a2 2 0 0 1 2-2h5l2 5h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 8h9"/>',
   };
 
   function icon(name, size) {

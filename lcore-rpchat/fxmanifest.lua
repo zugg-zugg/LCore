@@ -4,7 +4,7 @@ lua54 'yes'
 
 name 'lcore-rpchat'
 description 'LCore RPChat: configurable roleplay text chat for VI:MP'
-version '1.2.0'
+version '1.3.0'
 
 -- Pure helpers used by both sides.
 shared_scripts {

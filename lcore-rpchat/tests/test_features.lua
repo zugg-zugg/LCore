@@ -241,6 +241,7 @@ Test.suite('conversation features', function(t)
         end
         local all = table.concat(usages, '|')
         a.contains(all, '/me <text>')
+        for _, u in ipairs({ '/melong <text>', '/melow <text>', '/dolong <text>', '/dolow <text>', '/shout <text>', '/low <text>' }) do a.contains(all, u) end
         a.falsy(all:find('/chatmute', 1, true))
         a.falsy(all:find('/dep ', 1, true), 'not in a department')
         -- every entry has a one-line description, and aliases are listed
@@ -493,4 +494,20 @@ Test.suite('public API and hooks', function(t)
     end)
 
     RPChat.Config.rateLimit.messages = savedRate
+end)
+
+Test.suite('chat tabs config', function(t)
+    t.test('ui.tabs reaches the client, and its default tabs name real channels', function(a)
+        local tabs = RPChat.Config.ui.tabs
+        a.truthy(type(tabs) == 'table', 'ui.tabs exists')
+        a.truthy(type(tabs.max) == 'number' and tabs.max >= 0, 'ui.tabs.max is a number')
+        for i, tab in ipairs(tabs.defaults or {}) do
+            a.truthy(type(tab.name) == 'string' and tab.name ~= '', ('default tab %d has a name'):format(i))
+            for _, ch in ipairs(tab.channels or {}) do
+                a.truthy(RPChat.Config.channels[ch] ~= nil, ('default tab %d: unknown channel %s'):format(i, ch))
+            end
+        end
+        local cfg = RPChat.Net.clientConfig(1)
+        a.truthy(type(cfg.ui.tabs) == 'table', 'sent to the client with ui')
+    end)
 end)

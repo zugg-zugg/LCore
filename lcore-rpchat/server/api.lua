@@ -133,7 +133,7 @@ function API.findPlayer(query)
     return K.findPlayer(query)
 end
 
-function API.getVersion() return '1.2.0' end
+function API.getVersion() return '1.3.0' end
 
 function API.exportAll()
     for name, f in pairs(API) do

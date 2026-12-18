@@ -7,7 +7,7 @@
 
 (() => {
   const K = window.LKit;
-  const VERSION = '1.2.0';
+  const VERSION = '1.3.0';
   const IN_GAME = typeof GetParentResourceName === 'function';
   const RES = IN_GAME ? GetParentResourceName() : 'lcore-rpchat';
   const $ = (id) => document.getElementById(id);
@@ -23,7 +23,7 @@
 
   const el = {
     chat: $('chat'), head: $('chatHead'), log: $('log'), newPill: $('newPill'), presence: $('presence'),
-    headChannel: $('headChannel'), headMeta: $('headMeta'), sizeOut: $('sizeOut'),
+    headChannel: $('headChannel'), headMeta: $('headMeta'), sizeOut: $('sizeOut'), tabStrip: $('tabStrip'),
     threadBar: $('threadBar'), threadText: $('threadText'), replyBar: $('replyBar'),
     replyName: $('replyName'), replyText: $('replyText'),
     queue: $('queue'), channelSlot: $('channelSlot'), input: $('input'), counter: $('counter'),
@@ -63,6 +63,7 @@
     selfAfk: false,
     frequency: null,
     unseen: 0,
+    unread: {},            // tab id -> messages that arrived for it while another tab was open
     canRebind: true,
     key: 'T',
     listeningKey: false,
@@ -121,6 +122,8 @@
       tintText: false,
       channelColors: {},
       hiddenChannels: {},
+      tabs: serverTabs(ui),
+      activeTab: 'all',
       timestamps: !!ui.timestamps.enabled,
       timeFormat: ui.timestamps.format,
       closeFadeMs: num(ui.closeFadeMs, 300),
@@ -141,6 +144,47 @@
   const isHex = (s) => typeof s === 'string' && /^#[0-9a-fA-F]{6}$/.test(s);
   const clampN = (v, lo, hi, d) => Math.min(hi, Math.max(lo, num(v, d)));
 
+  // Tabs ------------------------------------------------------------------------------------
+  // A tab is { id, name, channels: { [channelId]: true }, send: channelId or '' }. "All" is
+  // not stored: it is always first and shows every channel not hidden in Messages.
+
+  const ALL_TAB = 'all';
+  const TAB_NAME_MAX = 20;
+  const tabsAllowed = (ui) => !ui.tabs || ui.tabs.enabled !== false;
+  const tabsMax = (ui) => Math.max(0, Math.min(12, num(ui.tabs && ui.tabs.max, 6)));
+
+  // Keeps only well-formed tabs, known channels and a sendable `send`.
+  function cleanTabs(list, ui) {
+    if (!tabsAllowed(ui)) return [];
+    const known = new Set(S.cfg.channels.map((c) => c.id));
+    const sendable = new Set(S.cfg.channels.filter((c) => c.selectable).map((c) => c.id));
+    const out = [];
+    const ids = new Set([ALL_TAB]);
+    for (const t of Array.isArray(list) ? list : (list && typeof list === 'object' ? Object.values(list) : [])) {
+      if (!t || typeof t !== 'object' || out.length >= tabsMax(ui)) continue;
+      const name = String(t.name || '').trim().slice(0, TAB_NAME_MAX);
+      if (!name) continue;
+      let id = typeof t.id === 'string' && /^[\w-]{1,24}$/.test(t.id) ? t.id : `t${out.length + 1}`;
+      while (ids.has(id)) id += 'x';
+      ids.add(id);
+      const channels = {};
+      const raw = t.channels;
+      const listed = Array.isArray(raw) ? raw : (raw && typeof raw === 'object'
+        ? Object.keys(raw).filter((k) => raw[k] === true || typeof raw[k] === 'string') .map((k) => (raw[k] === true ? k : raw[k])) : []);
+      for (const c of listed) if (known.has(String(c))) channels[String(c)] = true;
+      const send = sendable.has(String(t.send || '')) ? String(t.send) : '';
+      out.push({ id, name, channels, send });
+    }
+    return out;
+  }
+
+  // The server's starting tabs (ui.tabs.defaults), with ids of their own.
+  function serverTabs(ui) {
+    const raw = ui.tabs && ui.tabs.defaults;
+    const list = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? Object.values(raw) : []);
+    return cleanTabs(list.map((t, i) => Object.assign({}, t, { id: `s${i + 1}` })), ui);
+  }
+
   // Saved settings are merged key by key and type-checked; anything odd falls back.
   function mergeSettings(def, saved, allowCustom) {
     const out = JSON.parse(JSON.stringify(def));
@@ -159,6 +203,8 @@
         if (typeof v === 'object' && ['x', 'y', 'width', 'height'].every((w) => Number.isFinite(v[w]))) {
           out[k] = { x: v.x, y: v.y, width: v.width, height: v.height };
         }
+      } else if (k === 'tabs') {
+        out.tabs = cleanTabs(v, S.cfg.ui);
       } else if (k === 'channelColors' || k === 'ttsChannels' || k === 'hiddenChannels') {
         if (typeof v === 'object') for (const [ck, cv] of Object.entries(v)) {
           if (k === 'channelColors' ? isHex(cv) : typeof cv === 'boolean') out[k][ck] = cv;
@@ -167,6 +213,8 @@
         out[k] = v;
       }
     }
+    if (!tabsAllowed(S.cfg.ui)) out.tabs = [];
+    if (typeof out.activeTab !== 'string' || !out.tabs.some((t) => t.id === out.activeTab)) out.activeTab = ALL_TAB;
     if (!S.cfg.ui.themes[out.theme]) out.theme = def.theme;
     if (!isHex(out.accent)) out.accent = def.accent;
     out.surfaceAlpha = clampN(out.surfaceAlpha, 0, 1, def.surfaceAlpha);
@@ -314,6 +362,7 @@
       if (row) row.remove();
     }
     if (visible(m)) appendRow(m, !fromHistory);
+    else if (!fromHistory) countUnread(m);
     if (!fromHistory) {
       if (S.settings.localLog && logAllowed()) S.pendingLog.push(recordOf(m));
       speak(m);
@@ -322,9 +371,89 @@
     return m;
   }
 
+  // System lines (command answers, errors) show on every tab, so none goes unseen.
+  const isSystem = (m) => m.ch === 'system' || m.style === 'system' || m.style === 'error';
+
+  function tabById(id) { return S.settings.tabs.find((t) => t.id === id) || null; }
+
+  function inTab(tab, m) {
+    if (isSystem(m)) return true;
+    if (!tab) return !S.settings.hiddenChannels[m.ch];   // All
+    return !!tab.channels[m.ch];
+  }
+
+  // A conversation (thread view) shows all its lines whatever the tab; otherwise the open tab
+  // decides.
   function visible(m) {
-    if (S.settings.hiddenChannels[m.ch]) return false;
-    if (S.thread !== null && (m.session !== S.session || m.thread !== S.thread)) return false;
+    if (S.thread !== null) return m.session === S.session && m.thread === S.thread;
+    return inTab(tabById(S.settings.activeTab), m);
+  }
+
+  // Counts a new line for every other tab it belongs to, while it is not on screen.
+  function countUnread(m) {
+    if (isSystem(m) || !S.settings.tabs.length || visible(m)) return;
+    let any = false;
+    for (const t of [null, ...S.settings.tabs]) {
+      const id = t ? t.id : ALL_TAB;
+      if (id === S.settings.activeTab || !inTab(t, m)) continue;
+      S.unread[id] = (S.unread[id] || 0) + 1;
+      any = true;
+    }
+    if (any) renderTabs();
+  }
+
+  // The tab strip in the header: shown once the player has a tab besides All.
+  function renderTabs() {
+    const strip = el.tabStrip;
+    const on = tabsAllowed(S.cfg.ui) && S.settings.tabs.length > 0;
+    el.chat.classList.toggle('has-tabs', on);
+    strip.textContent = '';
+    if (!on) return;
+    const all = [{ id: ALL_TAB, name: 'All' }, ...S.settings.tabs];
+    all.forEach((t, i) => {
+      const b = make('button', 'tab');
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      const active = t.id === S.settings.activeTab;
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
+      b.tabIndex = active ? 0 : -1;
+      b.title = i < 9 ? `${t.name} (Ctrl+${i + 1})` : t.name;
+      b.appendChild(make('span', 'tab-name', t.name));
+      const n = S.unread[t.id] || 0;
+      if (n && !active) {
+        const badge = make('span', 'tab-badge', n > 99 ? '99+' : String(n));
+        badge.setAttribute('aria-label', `${n} unread`);
+        b.appendChild(badge);
+      }
+      b.addEventListener('click', () => { selectTab(t.id); el.input.focus(); });
+      strip.appendChild(b);
+    });
+    // Scroll the strip only: scrollIntoView would also scroll the page, which moves the
+    // whole overlay.
+    const cur = strip.querySelector('[aria-selected="true"]');
+    if (cur) {
+      if (cur.offsetLeft < strip.scrollLeft) strip.scrollLeft = cur.offsetLeft;
+      else if (cur.offsetLeft + cur.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = cur.offsetLeft + cur.offsetWidth - strip.clientWidth;
+    }
+  }
+
+  function selectTab(id) {
+    if (id !== ALL_TAB && !tabById(id)) id = ALL_TAB;
+    S.settings.activeTab = id;
+    S.unread[id] = 0;
+    const t = tabById(id);
+    if (t && t.send && selectableChannels().some((c) => c.id === t.send)) setChannel(t.send);
+    if (S.thread !== null) { S.thread = null; el.threadBar.classList.add('hidden'); }
+    saveSettings();
+    rerender();
+    renderTabs();
+  }
+
+  function cycleTab(step) {
+    const ids = [ALL_TAB, ...S.settings.tabs.map((t) => t.id)];
+    if (ids.length < 2) return false;
+    const i = Math.max(0, ids.indexOf(S.settings.activeTab));
+    selectTab(ids[(i + step + ids.length) % ids.length]);
     return true;
   }
 
@@ -745,8 +874,12 @@
     S.historyPos = -1;
   }
 
-  // Returns true when the line went to the server, false for nothing or a command of the page
-  // itself (/chatlayout, /search...), which opens something in the chat.
+  // Server commands whose answer opens a window in the chat: sending one keeps the chat open,
+  // or the chat would close while the answer is on its way and take the window with it.
+  const WINDOW_COMMANDS = new Set(['chathelp']);
+
+  // Returns true when the line went to the server, false for nothing or a command that opens
+  // something in the chat (the page's own /chatlayout, /search..., or the server's /chathelp).
   function send(text) {
     text = text.trim();
     if (!text) return false;
@@ -754,7 +887,8 @@
     post('send', { text, channel: S.channel, replyTo: S.replyTo && feature('replies') ? S.replyTo.id : null });
     remember(text);
     cancelReply();
-    return true;
+    const m = /^\/(\w+)/.exec(text);
+    return !(m && WINDOW_COMMANDS.has(m[1].toLowerCase()));
   }
 
   function renderQueue() {
@@ -862,6 +996,9 @@
       el.input.value = S.historyPos < 0 ? '' : S.inputHistory[S.historyPos];
       e.preventDefault();
       updateCounter();
+    } else if (e.key === 'Tab' && e.ctrlKey) {
+      e.preventDefault();
+      cycleTab(e.shiftKey ? -1 : 1);
     } else if (e.key === 'Tab') {
       e.preventDefault();
       const list = selectableChannels();
@@ -876,6 +1013,13 @@
   document.addEventListener('keydown', (e) => {
     if (S.listeningKey) return;
     if (layoutKey(e)) { e.preventDefault(); return; }
+    // Ctrl+1 to Ctrl+9: jump to that tab.
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && /^[1-9]$/.test(e.key) && S.open && S.settings.tabs.length) {
+      const ids = [ALL_TAB, ...S.settings.tabs.map((t) => t.id)];
+      const id = ids[Number(e.key) - 1];
+      if (id) { e.preventDefault(); selectTab(id); }
+      return;
+    }
     if (e.key !== 'Escape') return;
     if (document.querySelector('.k-scrim')) return;   // the dialog closes itself
     if (isOpen(el.settings)) { closeSettings(); return; }
@@ -1277,6 +1421,7 @@
   const SECTIONS = [
     { id: 'general', label: 'General', icon: 'general' },
     { id: 'messages', label: 'Messages', icon: 'message' },
+    { id: 'tabs', label: 'Tabs', icon: 'tabs', when: () => tabsAllowed(S.cfg.ui) },
     { id: 'appearance', label: 'Appearance', icon: 'palette' },
     { id: 'window', label: 'Window & layout', icon: 'layout' },
     { id: 'log', label: 'Chat log', icon: 'log', when: () => logAllowed() },
@@ -1423,7 +1568,7 @@
       const tint = row(look, 'Colour message text by channel', sw('tintText', 'Colour message text by channel', true), { hint: 'Off: only the label takes the channel colour.' });
       if (!customOK()) tint.classList.add('s-off');
 
-      const shown = group('Channels shown in the chat window');
+      const shown = group(tabsAllowed(S.cfg.ui) && S.settings.tabs.length ? 'Channels shown in the All tab' : 'Channels shown in the chat window');
       const box = make('div', 's-checks');
       shown.appendChild(box);
       for (const c of allChannels()) {
@@ -1432,6 +1577,92 @@
           onChange: (v) => { if (v) delete S.settings.hiddenChannels[c.id]; else S.settings.hiddenChannels[c.id] = true; changed(true); },
         }));
       }
+    },
+
+    tabs() {
+      heading('Tabs', 'Split the chat into tabs, each showing the channels you pick. A tab you are not looking at counts its new messages.');
+      const s = S.settings;
+      const max = tabsMax(S.cfg.ui);
+      const save = (rerenders) => { saveSettings(); renderTabs(); if (rerenders) rerender(); };
+
+      const allG = group('All');
+      allG.appendChild(make('p', 'k-note', 'Always first. It shows every channel not hidden in Messages, so a channel you give its own tab can be hidden there. System lines show on every tab.'));
+
+      s.tabs.forEach((t, i) => {
+        const g = group(`Tab ${i + 2}`);
+        g.classList.add('s-tab');
+        // Name
+        const nameBox = make('label', 'k-field');
+        const name = make('input');
+        name.value = t.name;
+        name.maxLength = TAB_NAME_MAX;
+        name.placeholder = 'Tab name';
+        name.setAttribute('aria-label', `Tab ${i + 2} name`);
+        name.addEventListener('input', () => {
+          const v = name.value.trim().slice(0, TAB_NAME_MAX);
+          nameBox.classList.toggle('invalid', !v);
+          if (v) { t.name = v; save(false); }
+        });
+        name.addEventListener('blur', () => { if (!name.value.trim()) name.value = t.name; nameBox.classList.remove('invalid'); });
+        nameBox.appendChild(name);
+        row(g, 'Name', nameBox);
+        // Channel the input switches to
+        const sendItems = [{ value: '', label: 'Keep the current one' }, ...selectableChannels().map((c) => ({ value: c.id, label: c.label }))];
+        row(g, 'Type on', K.dropdown({ items: sendItems, value: t.send, label: 'Channel used on this tab',
+          onChange: (v) => { t.send = v; save(false); if (s.activeTab === t.id && v) setChannel(v); } }),
+        { hint: 'The input switches to this channel when you open the tab.' });
+        // Channels
+        const box = make('div', 's-checks');
+        for (const c of allChannels()) {
+          row(box, c.label, K.toggle({ value: !!t.channels[c.id], label: `Show ${c.label} in ${t.name}`,
+            onChange: (v) => { if (v) t.channels[c.id] = true; else delete t.channels[c.id]; save(s.activeTab === t.id); } }));
+        }
+        g.appendChild(box);
+        if (!Object.keys(t.channels).length) g.appendChild(make('p', 'k-note s-warn', 'No channels yet: this tab only shows system lines.'));
+        // Order and delete
+        const acts = make('div', 's-actions');
+        const up = btn('Move left', 'small ghost', () => { s.tabs.splice(i - 1, 0, s.tabs.splice(i, 1)[0]); save(false); renderSection(); });
+        up.disabled = i === 0;
+        const down = btn('Move right', 'small ghost', () => { s.tabs.splice(i + 1, 0, s.tabs.splice(i, 1)[0]); save(false); renderSection(); });
+        down.disabled = i === s.tabs.length - 1;
+        const del = btn('Delete tab', 'small danger', () => {
+          s.tabs.splice(i, 1);
+          delete S.unread[t.id];
+          if (s.activeTab === t.id) selectTab(ALL_TAB); else save(false);
+          renderSection();
+        });
+        acts.append(up, down, del);
+        g.appendChild(acts);
+      });
+
+      const acts = make('div', 's-actions');
+      const add = btn('Add tab', 'primary', () => {
+        const id = `t${Date.now().toString(36)}`;
+        s.tabs.push({ id, name: `Tab ${s.tabs.length + 2}`, channels: {}, send: '' });
+        save(false);
+        renderSection();
+        const fields = el.sMain.querySelectorAll('.s-tab .k-field input');
+        const last = fields[fields.length - 1];
+        if (last) { last.focus({ preventScroll: true }); last.select(); el.sMain.scrollTop = el.sMain.scrollHeight; }
+      });
+      add.prepend(K.icon('plus'));
+      add.disabled = s.tabs.length >= max;
+      if (add.disabled) add.title = `Up to ${max} tabs besides All.`;
+      acts.appendChild(add);
+      if (serverTabs(S.cfg.ui).length) {
+        acts.appendChild(btn("Use the server's tabs", 'ghost', () => K.dialog({
+          title: "Use the server's tabs?",
+          text: 'Your tabs are replaced by the ones this server starts players with.',
+          actions: [{ label: 'Cancel', focus: true }, { label: 'Replace my tabs', kind: 'primary', onClick: () => {
+            s.tabs = serverTabs(S.cfg.ui);
+            S.unread = {};
+            selectTab(ALL_TAB);
+            renderSection();
+          } }],
+        })));
+      }
+      el.sMain.appendChild(acts);
+      el.sMain.appendChild(make('p', 'k-note', 'Click a tab in the chat header to open it, or use Ctrl+Tab and Ctrl+1 to Ctrl+9. Tabs only change what the window shows: /search and replies still see every message.'));
     },
 
     appearance() {
@@ -1795,7 +2026,11 @@
     if (first) S.bookmarks = loadBookmarks(p.bookmarks);
     applySettings();
     buildChannels();
+    S.unread = {};
+    renderTabs();
+    { const t = tabById(S.settings.activeTab); if (t && t.send) setChannel(t.send); }
     if (!logAllowed() && S.section === 'log') S.section = 'general';
+    if (!tabsAllowed(p.config.ui) && S.section === 'tabs') S.section = 'general';
     $('btnSearch').classList.toggle('hidden', !feature('search'));
     $('btnLayout').classList.toggle('hidden', !customOK());
     rerender();
@@ -1856,6 +2091,10 @@
         },
         font: 'Inter', window: { x: 28, y: 340, width: 480, height: 430 },
         ttsAllowed: true, systemColor: '#C6A477', errorColor: '#C98282',
+        tabs: { enabled: true, max: 6, defaults: [
+          { name: 'Radio', channels: ['radio'], send: 'radio' },
+          { name: 'OOC', channels: ['ooc', 'private'], send: 'ooc' },
+        ] },
       },
     };
     init({ config: demo, settings: {}, history: [], bookmarks: [], key: 'T', canRebind: true });

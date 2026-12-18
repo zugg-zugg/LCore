@@ -12,3 +12,26 @@ node_modules/
 
 # Notes and docs stay local (already-tracked READMEs are unaffected)
 *.md
+
+# Media examples, screenshots and design references stay local. Images a resource's page
+# actually uses live under its web/ folder and are kept.
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.bmp
+*.tif
+*.tiff
+*.psd
+*.mp4
+*.webm
+*.mov
+*.avi
+*.mkv
+!**/web/**/*.png
+!**/web/**/*.jpg
+!**/web/**/*.jpeg
+!**/web/**/*.gif
+!**/web/**/*.webp
+ui references/
