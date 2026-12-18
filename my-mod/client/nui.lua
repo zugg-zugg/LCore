@@ -90,6 +90,11 @@ RegisterNUICallback('settings', function(data, cb)
     cb({ ok = true })
 end)
 
+RegisterNUICallback('rememberUsername', function(data, cb)
+    if MyModClient.rememberUsername then MyModClient.rememberUsername(data) end
+    cb({ ok = true })
+end)
+
 RegisterNUICallback('ready', function(_, cb)
     if MyModClient.onUiReady then MyModClient.onUiReady() end
     cb({ ok = true })

@@ -14,11 +14,13 @@ shared_scripts {
     'config/items.lua',
     'config/jobs.lua',
     'config/shops.lua',
+    'config/appearance.lua',
     'shared/validation.lua',
 }
 
 server_scripts {
     'config/server.lua',
+    'data/people.lua',
     'server/core/platform.lua',
     'server/core/log.lua',
     'server/core/crypto.lua',
@@ -44,6 +46,9 @@ client_scripts {
     'client/nui.lua',
     'client/main.lua',
     'client/commands.lua',
+    'client/outfit.lua',
+    'client/appearance.lua',
+    'client/applab.lua',
 }
 
 ui_page 'web/index.html'
@@ -52,4 +57,8 @@ files {
     'web/index.html',
     'web/style.css',
     'web/app.js',
+    'web/img/logo.png',
+    'web/fonts/Inter-latin.woff2',
+    'web/fonts/Inter-latin-ext.woff2',
+    'web/fonts/Inter-LICENSE.txt',
 }
