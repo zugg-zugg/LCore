@@ -8,8 +8,8 @@
 --               GetEntityCoords (last reported position, or 0,0,0), Player(id).state,
 --               GetConvar, GetGameTimer, CreateThread, Wait, SetTimeout, VimpDbQuery,
 --               SaveResourceFile, LoadResourceFile, GetCurrentResourceName, exports
---   VERIFY      GetPlayerRoutingBucket (FiveM name, used by my-mod too), GetInvokingResource,
---               os.time/os.date on the server (used by my-mod, which runs), the exact
+--   VERIFY      GetPlayerRoutingBucket (FiveM name, used by lcore-core too), GetInvokingResource,
+--               os.time/os.date on the server (used by lcore-core, which runs), the exact
 --               row shape VimpDbQuery returns (both shapes are handled).
 
 RPChat.Engine = {}

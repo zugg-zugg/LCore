@@ -1,5 +1,5 @@
 -- Emulation of the VI:MP server runtime used by the offline test runner.
--- Only what my-mod uses is emulated, following VI:MP's documented behaviour:
+-- Only what lcore-core uses is emulated, following VI:MP's documented behaviour:
 -- events with `source`, net events, commands with ACE-restricted flag, routing buckets,
 -- display names, exports, a cooperative thread scheduler with virtual time, and
 -- VimpDbQuery backed by a real SQLite database (node:sqlite, via __sqlite()).
@@ -291,7 +291,7 @@ function H.command(src, line)
 end
 
 function GetConvar(name, default) return H.convars[name] or default end
-function GetCurrentResourceName() return 'my-mod' end
+function GetCurrentResourceName() return 'lcore-core' end
 
 -- Resource files, kept in memory.
 H.files = {}
@@ -367,10 +367,10 @@ function H.rpc(src, name, payload)
     requestId = requestId + 1
     local id = requestId
     local copy = wireCopy(payload)[1]
-    H.fire('my-mod:rpc', src, name, id, copy)
+    H.fire('lcore-core:rpc', src, name, id, copy)
     for _ = 1, 1000 do
         for _, e in ipairs(H.clientEvents) do
-            if e.name == 'my-mod:rpc:result' and e.target == src and e.args[1] == id then
+            if e.name == 'lcore-core:rpc:result' and e.target == src and e.args[1] == id then
                 return e.args[2]
             end
         end
@@ -382,7 +382,7 @@ end
 
 function H.pushes(src, event)
     local out = {}
-    for _, e in ipairs(H.eventsFor(src, 'my-mod:push')) do
+    for _, e in ipairs(H.eventsFor(src, 'lcore-core:push')) do
         if e.args[1] == event then out[#out + 1] = e.args[2] end
     end
     return out
@@ -396,15 +396,15 @@ end
 
 function H.boot()
     -- Faster hashing for the run; the crypto suite checks real vectors separately.
-    MyMod.Config.Server.accounts.pbkdf2Iterations = 2000
-    H.fire('onResourceStart', '', 'my-mod')
+    LCore.Config.Server.accounts.pbkdf2Iterations = 2000
+    H.fire('onResourceStart', '', 'lcore-core')
     H.run(0)
 end
 
 function H.runTests()
     local summary
     CreateThread(function()
-        summary = MyMod.Tests.run(nil, function(line) print(line) end)
+        summary = LCore.Tests.run(nil, function(line) print(line) end)
     end)
     H.run(10 ^ 12, function() return summary ~= nil end)
     summary = summary or { passed = 0, failed = 1, failures = { 'test thread did not finish' } }

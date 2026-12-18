@@ -35,3 +35,8 @@ node_modules/
 !**/web/**/*.gif
 !**/web/**/*.webp
 ui references/
+
+# Local reference material and lab dumps (not part of LCore)
+dashing-characters/
+lab-data/
+dashing mods/

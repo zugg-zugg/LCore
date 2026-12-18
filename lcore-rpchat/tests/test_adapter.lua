@@ -113,7 +113,7 @@ Test.suite('framework integration', function(t)
         a.truthy(I.hasItem(1, nil), 'no item needed')
     end)
 
-    t.test('with my-mod: character names, no character = no chat, jobs map to departments', function(a)
+    t.test('with lcore-core: character names, no character = no chat, jobs map to departments', function(a)
         Mock.reset()
         Mock.useFramework({
             [1] = { id = 11, fullName = 'John Smith', job = 'police', onDuty = false, items = { radio = 1 } },

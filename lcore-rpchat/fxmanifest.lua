@@ -48,7 +48,7 @@ files {
     'web/index.html',
     'web/style.css',
     'web/app.js',
-    -- The shared LCore UI kit, copied from ui-kit/ by tools/sync-ui-kit.sh.
+    -- The shared LCore UI kit, copied from lcore-ui/ by tools/sync-lcore-ui.sh.
     'web/kit/kit.css',
     'web/kit/kit.js',
     'web/kit/fonts/Inter-latin.woff2',

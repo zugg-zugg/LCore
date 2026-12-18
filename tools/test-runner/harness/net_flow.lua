@@ -1,9 +1,9 @@
 -- End-to-end flow through the network layer, as a client would drive it.
 -- Only runs in the offline harness (it needs simulated players).
 
-MyMod.Tests.suite('net flow (harness)', function(t)
-    local H, U = Harness, MyMod.Util
-    local letters = MyMod.Tests.helpers.letters
+LCore.Tests.suite('net flow (harness)', function(t)
+    local H, U = Harness, LCore.Util
+    local letters = LCore.Tests.helpers.letters
     local username = 'flow_' .. letters(8)
     local password = 'Flow1234pass'
     local first, last = 'Flo' .. letters(5), 'Walker'
@@ -16,7 +16,7 @@ MyMod.Tests.suite('net flow (harness)', function(t)
     t.test('new connection starts at the login screen, isolated', function(a)
         local r = a.ok(H.rpc(1, 'session:ready', {}))
         a.eq(r.stage, 'auth')
-        a.eq(H.buckets[1], MyMod.Config.Server.isolationBucketBase + 1)
+        a.eq(H.buckets[1], LCore.Config.Server.isolationBucketBase + 1)
     end)
 
     t.test('requests are gated by stage, name and payload', function(a)
@@ -46,7 +46,7 @@ MyMod.Tests.suite('net flow (harness)', function(t)
         charId = res.character.id
         a.eq(res.character.fullName, first .. ' ' .. last)
         local card = res.screen.characters[1]
-        a.eq(card.cash, MyMod.Config.Server.economy.startingCash)
+        a.eq(card.cash, LCore.Config.Server.economy.startingCash)
         a.eq(card.job, 'Unemployed')
     end)
 
@@ -69,11 +69,11 @@ MyMod.Tests.suite('net flow (harness)', function(t)
         a.truthy(spawn and spawn.position, 'spawn push with position')
         a.eq(spawn.position.x, -2283.9, 'new character spawns at vimp_spawn')
         a.eq(H.displayNames[1], first .. ' ' .. last)
-        a.eq(H.buckets[1], MyMod.Config.Server.spawn.bucket)
+        a.eq(H.buckets[1], LCore.Config.Server.spawn.bucket)
         local hud = H.pushes(1, 'hud:update')
         a.truthy(#hud >= 2, 'hud updates pushed')
         local bal = a.ok(H.rpc(1, 'economy:balance', {}))
-        a.eq(bal.cash, MyMod.Config.Server.economy.startingCash)
+        a.eq(bal.cash, LCore.Config.Server.economy.startingCash)
     end)
 
     t.test('the same account cannot be used twice', function(a)
@@ -81,7 +81,7 @@ MyMod.Tests.suite('net flow (harness)', function(t)
     end)
 
     t.test('repeated wrong passwords kick the connection', function(a)
-        local max = MyMod.Config.Server.accounts.maxFailedLoginsPerConnection
+        local max = LCore.Config.Server.accounts.maxFailedLoginsPerConnection
         local last
         for _ = 1, max do
             last = H.rpc(3, 'auth:login', { username = username, password = 'wrongpass1' })
@@ -91,7 +91,7 @@ MyMod.Tests.suite('net flow (harness)', function(t)
         end
         Wait(1000)
         a.truthy(H.dropped[3], 'player 3 was dropped')
-        MyMod.DB.exec('UPDATE mymod_accounts SET failed_attempts = 0 WHERE username_lower = ?', { username })
+        LCore.DB.exec('UPDATE lcore_core_accounts SET failed_attempts = 0 WHERE username_lower = ?', { username })
     end)
 
     t.test('rate limiting kicks in', function(a)
@@ -117,7 +117,7 @@ MyMod.Tests.suite('net flow (harness)', function(t)
     end
 
     t.test('shops require being at the shop and charge config prices', function(a)
-        local shop = MyMod.Config.Shops.list.general
+        local shop = LCore.Config.Shops.list.general
         local savedCoords = shop.coords
         shop.coords = { x = 500.0, y = 500.0, z = 10.0 }
         t.cleanup(function() shop.coords = savedCoords end)
@@ -166,44 +166,29 @@ MyMod.Tests.suite('net flow (harness)', function(t)
     t.test('using a consumable removes it and emotes in chat', function(a)
         H.clearEvents()
         a.ok(H.rpc(1, 'inventory:use', { item = 'bread' }))
-        a.eq(MyMod.Inventory.count(charId, 'bread'), 1)
+        a.eq(LCore.Inventory.count(charId, 'bread'), 1)
         local lines = H.chatLines(1)
         a.truthy(lines[#lines] and lines[#lines]:find('eats a piece of bread', 1, true), 'emote line')
     end)
 
-    t.test('chat is in character and ranged', function(a)
-        H.clearEvents()
-        local cancelled = H.fire('chatMessage', 1, 1, 'PlayerOne', 'Hello there')
-        a.truthy(cancelled, 'default chat broadcast cancelled')
-        local lines = H.chatLines(1)
-        a.eq(lines[1], first .. ' ' .. last .. ' says: Hello there')
-        H.clearEvents()
-        H.fire('chatMessage', 2, 2, 'PlayerTwo', 'not playing yet')
-        a.truthy(H.chatLines(2)[1]:find('Pick a character', 1, true))
-        H.clearEvents()
-        H.command(1, 'me waves')
-        Wait(10)
-        a.eq(H.chatLines(1)[1], '* ' .. first .. ' ' .. last .. ' waves')
-    end)
-
     t.test('admin commands need ACE; console is always allowed', function(a)
-        local before = a.ok(MyMod.Economy.getBalance(charId)).cash
+        local before = a.ok(LCore.Economy.getBalance(charId)).cash
         local okRun, why = H.command(1, 'givemoney 1 cash 100')
         a.falsy(okRun, 'platform refused restricted command')
         a.eq(why, 'denied')
         H.aces[1] = { ['command.givemoney'] = true }
         H.command(1, 'givemoney 1 cash 100')
         Wait(10)
-        a.eq(a.ok(MyMod.Economy.getBalance(charId)).cash, before + 100)
+        a.eq(a.ok(LCore.Economy.getBalance(charId)).cash, before + 100)
         H.command(0, 'givemoney c' .. charId .. ' bank 50')
         H.command(0, 'giveitem 1 water 2')
         H.command(0, 'setjob 1 police 1')
         Wait(10)
-        a.eq(MyMod.Inventory.count(charId, 'water'), 2)
-        a.eq(a.ok(MyMod.Jobs.getJob(charId)).job, 'police')
+        a.eq(LCore.Inventory.count(charId, 'water'), 2)
+        a.eq(a.ok(LCore.Jobs.getJob(charId)).job, 'police')
         H.command(0, 'givemoney 1 cash -5')
         Wait(10)
-        a.eq(a.ok(MyMod.Economy.getBalance(charId)).cash, before + 100, 'negative amount rejected')
+        a.eq(a.ok(LCore.Economy.getBalance(charId)).cash, before + 100, 'negative amount rejected')
     end)
 
     t.test('appearance lab records models and outfits, admin only', function(a)
@@ -226,7 +211,7 @@ MyMod.Tests.suite('net flow (harness)', function(t)
         a.eq(push and push.category, 7)
         H.command(1, 'lab save')
         Wait(10)
-        local saved = json.decode(MyMod.DB.value('SELECT data FROM mymod_applab WHERE name = ?', { 'catalogue.json' }, 'data'))
+        local saved = json.decode(LCore.DB.value('SELECT data FROM lcore_devtools_applab WHERE name = ?', { 'catalogue.json' }, 'data'))
         a.eq(#saved.items, 2)
         a.eq(saved.items[1].hex, '0FB7213C')
     end)
@@ -241,23 +226,23 @@ MyMod.Tests.suite('net flow (harness)', function(t)
         a.ok(H.rpc(1, 'applab:report', { kind = 'outfit', model = '0x00000000AABBCC01', data = worn }))
 
         local opened = a.ok(H.rpc(1, 'appearance:open', {}))
-        a.eq(H.buckets[1], MyMod.Config.Server.isolationBucketBase + 1, 'private while creating')
+        a.eq(H.buckets[1], LCore.Config.Server.isolationBucketBase + 1, 'private while creating')
         local hair
         for _, sec in ipairs(opened.sections) do
             for _, sl in ipairs(sec.slots) do if sl.slot == '864B03AE' then hair = sl end end
         end
         a.truthy(hair, 'hair slot offered')
-        local sex = MyMod.Characters.get(charId).sex
+        local sex = LCore.Characters.get(charId).sex
         a.truthy(#opened.people > 0, 'people offered')
         for _, p in ipairs(opened.people) do
             local entry
-            for _, e in ipairs(MyMod.People) do if e.key == p.key then entry = e end end
+            for _, e in ipairs(LCore.People) do if e.key == p.key then entry = e end end
             a.eq(entry.sex, sex, 'only people of the character\'s sex')
         end
         local person = opened.people[2].key
         a.eq(opened.current.model, opened.people[1].key, 'a new look starts as the first person')
         local otherSex
-        for _, e in ipairs(MyMod.People) do if e.sex ~= sex then otherSex = e.key break end end
+        for _, e in ipairs(LCore.People) do if e.sex ~= sex then otherSex = e.key break end end
 
         a.fails(H.rpc(1, 'appearance:save', { model = person, choices = json.encode({ ['864B03AE'] = 0x33333333 }) }), 'bad_item')
         a.fails(H.rpc(1, 'appearance:save', { model = person, choices = json.encode({ ['864B03AE'] = 0 }) }), 'required')
@@ -267,9 +252,9 @@ MyMod.Tests.suite('net flow (harness)', function(t)
         Wait(10000) -- past the save rate limit (5 a player per 10 s)
         a.ok(H.rpc(1, 'appearance:save', { model = person:lower(),
             choices = json.encode({ ['864B03AE'] = 0x11111111, ['9925C067'] = 0 }) }))
-        a.eq(H.buckets[1], MyMod.Config.Server.spawn.bucket or 0, 'back in the world')
+        a.eq(H.buckets[1], LCore.Config.Server.spawn.bucket or 0, 'back in the world')
 
-        local look = MyMod.Appearance.get(charId)
+        local look = LCore.Appearance.get(charId)
         a.eq(look.model, person)
         a.eq(look.choices[0x864B03AE], 0x11111111)
         a.eq(look.choices[0x9925C067], 0)
@@ -284,37 +269,37 @@ MyMod.Tests.suite('net flow (harness)', function(t)
         a.eq(again.current.model, person, 'the creator starts from the saved look')
         a.ok(H.rpc(1, 'appearance:save', { model = again.current.model, choices = json.encode({ ['864B03AE'] = 0x11111111 }) }))
         local locked = {}
-        MyMod.Hooks.emit('character:spawning', 1, { id = charId }, locked)
+        LCore.Hooks.emit('character:spawning', 1, { id = charId }, locked)
         a.eq(locked.model, person, 'spawns as the chosen person')
         a.eq(locked.appearance.choices['864B03AE'], 0x11111111)
         a.falsy(locked.appearance.creator, 'a locked look spawns without the creator')
         local fresh = {}
-        MyMod.Hooks.emit('character:spawning', 1, { id = 999999 }, fresh)
+        LCore.Hooks.emit('character:spawning', 1, { id = 999999 }, fresh)
         a.truthy(fresh.appearance.creator, 'a character without a look gets the creator')
-        MyMod.Sessions.get(1).appearanceEditing = nil
+        LCore.Sessions.get(1).appearanceEditing = nil
     end)
 
     t.test('paychecks pay on-duty characters only', function(a)
-        local salary = MyMod.Jobs.gradeOf('police', 1).salary
-        local bank0 = a.ok(MyMod.Economy.getBalance(charId)).bank
-        Wait(MyMod.Config.Jobs.paycheckMinutes * 60000 + 1000)
-        a.eq(a.ok(MyMod.Economy.getBalance(charId)).bank, bank0, 'off duty: not paid')
+        local salary = LCore.Jobs.gradeOf('police', 1).salary
+        local bank0 = a.ok(LCore.Economy.getBalance(charId)).bank
+        Wait(LCore.Config.Jobs.paycheckMinutes * 60000 + 1000)
+        a.eq(a.ok(LCore.Economy.getBalance(charId)).bank, bank0, 'off duty: not paid')
         local duty = a.ok(H.rpc(1, 'jobs:toggleDuty', {}))
         a.truthy(duty.onDuty)
-        Wait(MyMod.Config.Jobs.paycheckMinutes * 60000 + 1000)
-        a.eq(a.ok(MyMod.Economy.getBalance(charId)).bank, bank0 + salary, 'on duty: paid once')
+        Wait(LCore.Config.Jobs.paycheckMinutes * 60000 + 1000)
+        a.eq(a.ok(LCore.Economy.getBalance(charId)).bank, bank0 + salary, 'on duty: paid once')
     end)
 
     t.test('switching character saves and returns to select', function(a)
         moveTo(1, { x = 111.0, y = 222.0, z = 33.0 })
         a.ok(H.rpc(1, 'characters:switch', {}))
-        local s = MyMod.Sessions.get(1)
+        local s = LCore.Sessions.get(1)
         a.eq(s.stage, 'select')
         a.eq(s.character, nil)
-        local ch = MyMod.Characters.get(charId)
+        local ch = LCore.Characters.get(charId)
         a.eq(math.floor(ch.position.x), 111)
         a.truthy(ch.lastPlayedAt > 0)
-        a.eq(H.buckets[1], MyMod.Config.Server.isolationBucketBase + 1)
+        a.eq(H.buckets[1], LCore.Config.Server.isolationBucketBase + 1)
         a.fails(H.rpc(1, 'economy:balance', {}), 'wrong_stage')
     end)
 
@@ -322,9 +307,9 @@ MyMod.Tests.suite('net flow (harness)', function(t)
         a.ok(H.rpc(1, 'characters:select', { id = charId }))
         moveTo(1, { x = 444.0, y = 555.0, z = 66.0 })
         H.disconnect(1, 'Exiting')
-        a.eq(MyMod.Sessions.get(1), nil)
-        a.eq(math.floor(MyMod.Characters.get(charId).position.x), 444)
-        a.eq(MyMod.Sessions.findByCharacter(charId), nil)
+        a.eq(LCore.Sessions.get(1), nil)
+        a.eq(math.floor(LCore.Characters.get(charId).position.x), 444)
+        a.eq(LCore.Sessions.findByCharacter(charId), nil)
     end)
 
     t.test('after reconnecting the account can log in again', function(a)
@@ -351,11 +336,11 @@ MyMod.Tests.suite('net flow (harness)', function(t)
             migrations = { { version = 1, up = 'CREATE TABLE IF NOT EXISTS housing_test_props (id INTEGER PRIMARY KEY)' } },
         })
         H.invoker = nil
-        a.truthy(MyMod.Modules.isStarted('housing_test'))
+        a.truthy(LCore.Modules.isStarted('housing_test'))
         api.addMoney(charId, 'cash', 7, 'external:test')
         a.eq(seen and seen.delta, 7)
         H.fire('onResourceStop', '', 'housing')
-        a.falsy(MyMod.Modules.isStarted('housing_test'), 'module removed with its resource')
+        a.falsy(LCore.Modules.isStarted('housing_test'), 'module removed with its resource')
         seen = nil
         api.addMoney(charId, 'cash', 1, 'external:test')
         a.eq(seen, nil, 'hook removed with its resource')
@@ -363,8 +348,8 @@ MyMod.Tests.suite('net flow (harness)', function(t)
 
     t.test('resource stop saves every session', function(a)
         moveTo(1, { x = 777.0, y = 1.0, z = 2.0 })
-        H.fire('onResourceStop', '', 'my-mod')
-        a.eq(#MyMod.Sessions.all(), 0)
-        a.eq(math.floor(MyMod.Characters.get(charId).position.x), 777)
+        H.fire('onResourceStop', '', 'lcore-core')
+        a.eq(#LCore.Sessions.all(), 0)
+        a.eq(math.floor(LCore.Characters.get(charId).position.x), 777)
     end)
 end)

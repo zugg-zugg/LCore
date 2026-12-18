@@ -1,5 +1,5 @@
 // LCore UI kit: shared controls and the window engine for every in-game overlay.
-// The source lives in ui-kit/ at the repository root; tools/sync-ui-kit.sh copies it into each
+// The source lives in lcore-ui/ at the repository root; tools/sync-lcore-ui.sh copies it into each
 // resource's web/kit/ folder. Edit it there, not in the copies.
 //
 // window.LKit = { icon, numberField, dropdown, toggle, segmented, makeWindow, toast, dialog }

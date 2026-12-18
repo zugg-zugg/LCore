@@ -1,5 +1,5 @@
 /* LCore RPChat: the chat's own styles. Tokens and shared controls come from kit/kit.css
-   (synced from ui-kit/). app.js sets the tokens from the server's theme and the player's
+   (synced from lcore-ui/). app.js sets the tokens from the server's theme and the player's
    settings: --surface, --elevated, --accent, --fs (text size), --fade (close fade). */
 
 :root {

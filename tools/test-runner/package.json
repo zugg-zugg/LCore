@@ -1,7 +1,7 @@
 {
-  "name": "my-mod-test-runner",
+  "name": "lcore-core-test-runner",
   "private": true,
-  "description": "Runs my-mod's Lua test suites offline: real Lua 5.4 (wasmoon) + real SQLite (node:sqlite).",
+  "description": "Runs lcore-core's Lua test suites offline: real Lua 5.4 (wasmoon) + real SQLite (node:sqlite).",
   "scripts": {
     "test": "node run.js"
   },

@@ -2,7 +2,7 @@
 // Security: every piece of message text is inserted with textContent, never as HTML.
 // Opened in a normal browser (no GetParentResourceName), the page runs on demo data so
 // it can be styled without the game.
-// Shared controls and the window engine come from kit/kit.js (window.LKit, synced from ui-kit/).
+// Shared controls and the window engine come from kit/kit.js (window.LKit, synced from lcore-ui/).
 'use strict';
 
 (() => {

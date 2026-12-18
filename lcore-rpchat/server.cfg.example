@@ -3,9 +3,6 @@
 # death lines (chat:addMessage) then appear inside the RPChat window as system lines.
 setr vimp_ui_chat off
 
-# With my-mod: switch its basic chat module off so the two do not both handle /me, /pm...
-set mymod_modules_off "chat"
-
 ensure lcore-rpchat
 
 # Staff permissions (see config.lua for the full list).

@@ -14,7 +14,7 @@ Mock = {
     files = {},         -- "resource/path" -> data
     state = {},         -- "id:key" -> value
     errors = 0,
-    framework = nil,    -- set to a table to emulate my-mod's exports
+    framework = nil,    -- set to a table to emulate lcore-core's exports
     hasExecute = true,
     hasCoords = true,
     hasBucket = true,
@@ -285,7 +285,7 @@ M.exported = {}
 exports = setmetatable({}, {
     __call = function(_, name, fn) M.exported[name] = fn end,
     __index = function(_, resource)
-        if resource == 'my-mod' then return M.framework end
+        if resource == 'lcore-core' then return M.framework end
         return nil
     end,
 })
@@ -318,7 +318,7 @@ function VimpDbQuery(sql, params)
     return { affectedRows = res.affectedRows, insertId = res.insertId }
 end
 
--- A fake my-mod framework. chars: src -> { id, fullName, job, onDuty, items = { name = n } }
+-- A fake lcore-core framework. chars: src -> { id, fullName, job, onDuty, items = { name = n } }
 function M.useFramework(chars)
     M.chars = chars
     M.framework = {

@@ -1,5 +1,5 @@
 /* LCore UI kit: Graphite tokens and shared components for every in-game overlay.
-   The source lives in ui-kit/ at the repository root; tools/sync-ui-kit.sh copies it into
+   The source lives in lcore-ui/ at the repository root; tools/sync-lcore-ui.sh copies it into
    each resource's web/kit/ folder. Edit it there, not in the copies.
 
    Pages override the tokens (--surface, --accent, ...) from their own settings; components
@@ -24,7 +24,9 @@
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
-:root {
+/* Graphite is the only theme for now. Another theme (Glass is parked until the game can be
+   blurred behind a page) would add its own [data-theme="..."] block with the same tokens. */
+:root, [data-theme="graphite"] {
   --font: 'Inter', 'Segoe UI', system-ui, sans-serif;
   --mono: Consolas, 'Cascadia Mono', monospace;
 

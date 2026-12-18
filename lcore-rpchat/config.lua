@@ -26,11 +26,11 @@ RPChat.Config = {
     ---------------------------------------------------------------------------------------
     framework = {
         -- 'auto'  : use the framework resource below when it is started, otherwise run standalone.
-        -- 'my-mod': always expect it (logs a warning if it is missing).
+        -- 'lcore' : always expect it (logs a warning if it is missing).
         -- 'none'  : standalone. Names are player names, departments come from ACE only,
         --           and item requirements are never met (staff with rpchat.bypass skip them).
         mode = 'auto',
-        resource = 'my-mod',
+        resource = 'lcore-core',
         -- With a framework: players who have not picked a character can neither send
         -- nor receive chat (keeps the login screen private).
         requireCharacter = true,

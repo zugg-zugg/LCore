@@ -1,8 +1,8 @@
 -- Framework adapter: who a player is in roleplay terms (character name, department, items).
--- With my-mod (the LCore framework) running, it is asked through its exports. Without it,
+-- With lcore-core (the LCore framework) running, it is asked through its exports. Without it,
 -- names are player names and departments come from ACE.
 --
--- my-mod exports used (README "Public API"): getCharacter(src) -> {fullName, id, ...} | nil,
+-- lcore-core exports used (README "Public API"): getCharacter(src) -> {fullName, id, ...} | nil,
 -- getCharacterId(src), getJob(charId) -> {ok, data = {job, onDuty}}, getItemCount(charId,
 -- item) -> {ok, data = {count}}.
 
@@ -31,7 +31,7 @@ function I.framework()
     -- A resource that is not started has no callable exports.
     local ok, version = pcall(function() return fw:getVersion() end)
     if not ok or version == nil then
-        if mode == 'my-mod' then
+        if mode == 'lcore' then
             E.log('warn', 'framework %s is not responding; running standalone', cfg().resource)
         end
         return nil

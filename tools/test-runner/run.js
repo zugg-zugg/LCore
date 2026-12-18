@@ -1,4 +1,4 @@
-// Offline test runner for my-mod.
+// Offline test runner for lcore-core.
 //   cd tools/test-runner && npm install && npm test
 // Loads the resource exactly as its fxmanifest.lua lists it (shared + server scripts) into
 // Lua 5.4, with VI:MP's server API emulated by harness/vimp_stub.lua and VimpDbQuery backed
@@ -13,7 +13,7 @@ const { execFileSync } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 const { LuaFactory } = require('wasmoon');
 
-const RESOURCE = path.resolve(process.argv[2] || path.join(__dirname, '..', '..', 'my-mod'));
+const RESOURCE = path.resolve(process.argv[2] || path.join(__dirname, '..', '..', 'lcore-core'));
 const HARNESS = path.join(__dirname, 'harness');
 const read = (p) => fs.readFileSync(p, 'utf8');
 
@@ -99,7 +99,7 @@ async function runMode(mode, manifest, allFiles) {
 
     await lua.doString('Harness.boot()');
     const status = JSON.parse(await lua.doString(
-      "local out = {} for _, m in ipairs(MyMod.Modules.list()) do out[#out+1] = m.name .. '=' .. m.state end return json.encode(out)"));
+      "local out = {} for _, m in ipairs(LCore.Modules.list()) do out[#out+1] = m.name .. '=' .. m.state end return json.encode(out)"));
     console.log('  modules: ' + status.join(', '));
     return JSON.parse(await lua.doString('return Harness.runTests()'));
   } finally {
