@@ -68,6 +68,14 @@ function E.focus(on)
     call('SetNuiFocus', on == true, on == true)
 end
 
+-- Whether any page holds the NUI focus (documented IsNuiFocused). nil when unavailable.
+function E.nuiFocused()
+    if not E.has('IsNuiFocused') then return nil end
+    local ok, v = pcall(IsNuiFocused)
+    if not ok then return nil end
+    return v == true or v == 1
+end
+
 function E.onNui(name, fn)
     RegisterNUICallback(name, function(data, cb)
         local ok, res = pcall(fn, type(data) == 'table' and data or {})

@@ -4,7 +4,7 @@ lua54 'yes'
 
 name 'lcore-rpchat'
 description 'LCore RPChat: configurable roleplay text chat for VI:MP'
-version '1.1.0'
+version '1.2.0'
 
 -- Pure helpers used by both sides.
 shared_scripts {
@@ -48,4 +48,10 @@ files {
     'web/index.html',
     'web/style.css',
     'web/app.js',
+    -- The shared LCore UI kit, copied from ui-kit/ by tools/sync-ui-kit.sh.
+    'web/kit/kit.css',
+    'web/kit/kit.js',
+    'web/kit/fonts/Inter-latin.woff2',
+    'web/kit/fonts/Inter-latin-ext.woff2',
+    'web/kit/fonts/Inter-LICENSE.txt',
 }

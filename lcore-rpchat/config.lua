@@ -134,7 +134,7 @@ RPChat.Config = {
             description = 'Talk to people around you.',
             commands = { 'local', 'l', 'say' },
             format = '{name} says{to}: {text}',
-            style = 'speech', color = '#E8E8E8', prefix = '',
+            style = 'speech', color = '#E8EAF0', prefix = '',
             selectable = true, targeting = true, nameStyle = 'character', tts = true,
         },
         whisper = {
@@ -142,7 +142,7 @@ RPChat.Config = {
             description = 'Whisper to people right next to you.',
             commands = { 'whisper', 'w' },
             format = '{name} whispers{to}: {text}',
-            style = 'whisper', color = '#B9B9C8', prefix = '',
+            style = 'whisper', color = '#AEB5C1', prefix = '',
             selectable = true, targeting = true, nameStyle = 'character', tts = true,
         },
         low = {
@@ -150,7 +150,7 @@ RPChat.Config = {
             description = 'Speak quietly so only people close by hear.',
             commands = { 'low', 'lo' },
             format = '{name} says quietly{to}: {text}',
-            style = 'low', color = '#CFCFD6', prefix = '',
+            style = 'low', color = '#AEB5C1', prefix = '',
             selectable = true, targeting = true, nameStyle = 'character', tts = true,
         },
         shout = {
@@ -158,7 +158,7 @@ RPChat.Config = {
             description = 'Shout so people far away hear you.',
             commands = { 'shout', 's' },
             format = '{name} shouts{to}: {text}',
-            style = 'shout', color = '#FFFFFF', prefix = '',
+            style = 'shout', color = '#D9BC93', prefix = '',
             selectable = true, targeting = true, nameStyle = 'character', transform = 'shout', tts = true,
         },
         megaphone = {
@@ -166,7 +166,7 @@ RPChat.Config = {
             description = 'Speak through a megaphone (in a vehicle or carrying one).',
             commands = { 'megaphone', 'mp' },
             format = '[Megaphone] {name}: {text}',
-            style = 'megaphone', color = '#FFD24A', prefix = '',
+            style = 'megaphone', color = '#D9BC93', prefix = '',
             selectable = false, targeting = false, nameStyle = 'character', transform = 'shout',
             requires = { vehicleOrItem = true, item = 'megaphone' },
             -- Uncomment to limit to departments: departments = { 'police', 'ems' },
@@ -176,7 +176,7 @@ RPChat.Config = {
             description = 'Out-of-character chat to everyone on the server.',
             commands = { 'ooc', 'o' },
             format = '(( {name} [{id}]: {text} ))',
-            style = 'ooc', color = '#8FB8DE', prefix = '[OOC]',
+            style = 'ooc', color = '#AEB5C1', prefix = '[OOC]',
             selectable = true, targeting = false, nameStyle = 'player',
         },
         looc = {
@@ -184,7 +184,7 @@ RPChat.Config = {
             description = 'Out-of-character chat to people near you.',
             commands = { 'b', 'looc' },
             format = '(( {name} [{id}]: {text} ))',
-            style = 'ooc', color = '#9FB0C0', prefix = '[LOOC]',
+            style = 'ooc', color = '#AEB5C1', prefix = '[LOOC]',
             selectable = true, targeting = false, nameStyle = 'character',
         },
         private = {
@@ -192,7 +192,7 @@ RPChat.Config = {
             description = 'Private message to one player: /pm <id or name> <text>.',
             commands = { 'pm', 'dm', 'msg' },
             format = '{name} [{id}]{to}: {text}',
-            style = 'private', color = '#F5A3E1', prefix = '[PM]',
+            style = 'private', color = '#8BAEDC', prefix = '[PM]',
             selectable = false, targeting = false, nameStyle = 'character',
         },
         radio = {
@@ -200,7 +200,7 @@ RPChat.Config = {
             description = 'Talk on your radio frequency (tune in with /radio).',
             commands = { 'r', 'radiosay' },
             format = '[{freq} MHz] {name}: {text}',
-            style = 'radio', color = '#7FD4A8', prefix = '',
+            style = 'radio', color = '#9CC3B4', prefix = '',
             selectable = true, targeting = false, nameStyle = 'character', tts = true,
         },
         department = {
@@ -208,7 +208,7 @@ RPChat.Config = {
             description = 'Talk to your department: /dep [department] <text>.',
             commands = { 'dep', 'd', 'department' },
             format = '[{dept}] {name}: {text}',
-            style = 'department', color = '#6FA8FF', prefix = '',
+            style = 'department', color = '#9CC3B4', prefix = '',
             selectable = true, targeting = false, nameStyle = 'character', tts = true,
         },
 
@@ -218,7 +218,7 @@ RPChat.Config = {
             description = 'Describe an action your character does.',
             commands = { 'me' },
             format = '* {name} {text}',
-            style = 'action', color = '#C2A2F2', prefix = '',
+            style = 'action', color = '#C9CED8', prefix = '',
             selectable = false, nameStyle = 'character',
         },
         ['do'] = {
@@ -226,7 +226,7 @@ RPChat.Config = {
             description = 'Describe the scene or the result of an action.',
             commands = { 'do' },
             format = '* {text} (( {name} ))',
-            style = 'action', color = '#A9C6F0', prefix = '',
+            style = 'action', color = '#C9CED8', prefix = '',
             selectable = false, nameStyle = 'character',
         },
         ame = {
@@ -235,7 +235,7 @@ RPChat.Config = {
             description = 'Show a short action to people near you.',
             commands = { 'ame' },
             format = '> {name} {text}',
-            style = 'action', color = '#D7B8FF', prefix = '',
+            style = 'action', color = '#C9CED8', prefix = '',
             selectable = false, nameStyle = 'character',
         },
         try = {
@@ -243,7 +243,7 @@ RPChat.Config = {
             description = 'Attempt an action; the result is random success or failure.',
             commands = { 'try' },
             format = '* {name} tries to {text} and {result}.',
-            style = 'action', color = '#E3C08D', prefix = '',
+            style = 'action', color = '#C9CED8', prefix = '',
             selectable = false, nameStyle = 'character', transform = 'try',
         },
         scene = {
@@ -251,7 +251,7 @@ RPChat.Config = {
             description = 'Leave a scene description that people arriving later see.',
             commands = { 'scene' },
             format = '[Scene] {text}',
-            style = 'scene', color = '#9BD3D0', prefix = '',
+            style = 'scene', color = '#A3C9D9', prefix = '',
             selectable = false, nameStyle = 'character',
         },
     },
@@ -385,8 +385,11 @@ RPChat.Config = {
         -- Default for new players. Each player can switch timestamps on or off in settings
         -- or with /timestamps.
         timestamps = { enabled = false, format = 'HH:mm' },  -- tokens: HH H hh h mm ss A
-        messageLifetimeSec = 15,    -- unfocused, a message fades out after this (0 = never)
-        fadeSec = 2,
+        -- Closed, the chat is fully hidden until the chat key: nothing pops up for new lines.
+        -- Messages still arrive and are kept. Players can change these in settings.
+        closeFadeMs = 300,          -- how long the window takes to fade out when it closes
+        density = 'comfort',        -- 'comfort': name above the words; 'compact': one line each
+        fontSize = 13.5,            -- message text, in pixels (players: 10-24)
         maxScrollback = 600,        -- messages kept in the window for this session
         -- A chat log kept on the player's own computer, which they switch on in settings.
         -- Stored as LCRP1 lines (the server log's format) in the game's storage file
@@ -418,46 +421,50 @@ RPChat.Config = {
             keyboard = true,
             mouse = true,
         },
-        -- The window starts locked: no frame, no handles, just the messages and the input
-        -- line. Players unlock it from settings or with /chatlayout to move or restyle it.
+        -- The window starts locked: it cannot be moved, resized or restyled by accident.
+        -- Players unlock it from settings, the header's unlock button or /chatlayout.
         startLocked = true,
         -- Enter sends the line and closes the chat, so the player is straight back in the game
         -- (Enter on an empty box closes it too); T opens it again. false keeps it open after
         -- sending, until Esc.
         closeOnSend = true,
         maxQueued = 10,             -- speech queue length
-        snapping = { edgePx = 18, gridPx = 10 },
+        snapping = { edgePx = 18, gridPx = 10 },  -- edges pull a moving window in; grid is opt-in
 
-        defaultTheme = 'clear',
-        fonts = { 'Segoe UI', 'Arial', 'Verdana', 'Tahoma', 'Consolas', 'Georgia' },
-        -- Themes are data: add entries freely. Alpha values are 0..1.
+        -- Graphite: the LCore look (see ui references/). Players pick a theme, then adjust the
+        -- opacities and accent within it.
+        defaultTheme = 'graphite',
+        fonts = { 'Inter', 'Segoe UI', 'Arial', 'Verdana', 'Tahoma', 'Consolas' },
+        -- Themes are data: add entries freely. Colours are #RRGGBB, alpha values 0..1.
+        --   surface/surfaceAlpha  the window      elevated/inputAlpha  the input line
+        --   text, muted           body and meta  accent               focus, active channel
+        --   textOutline           a dark outline around the text (for no surface)
         themes = {
-            midnight = {
-                label = 'Midnight',
-                background = '#0E1016', backgroundAlpha = 0.62,
-                text = '#E8E8EC', accent = '#7C9CFF', inputBackground = '#161A22', inputAlpha = 0.9,
+            graphite = {
+                label = 'Graphite',
+                surface = '#171A20', surfaceAlpha = 0.86, elevated = '#222731', inputAlpha = 0.92,
+                text = '#E8EAF0', muted = '#929AA8', accent = '#8BAEDC', textOutline = false,
             },
-            paper = {
-                label = 'Paper',
-                background = '#F4F1EA', backgroundAlpha = 0.88,
-                text = '#1E1E1E', accent = '#9B4D2E', inputBackground = '#FFFFFF', inputAlpha = 0.95,
+            solid = {
+                label = 'Graphite solid',
+                surface = '#14171C', surfaceAlpha = 0.97, elevated = '#222731', inputAlpha = 1.0,
+                text = '#E8EAF0', muted = '#929AA8', accent = '#8BAEDC', textOutline = false,
             },
             clear = {
                 label = 'Clear',
-                background = '#000000', backgroundAlpha = 0.0,
-                text = '#FFFFFF', accent = '#FFFFFF', inputBackground = '#000000', inputAlpha = 0.35,
+                surface = '#101216', surfaceAlpha = 0.0, elevated = '#101216', inputAlpha = 0.55,
+                text = '#F2F4F8', muted = '#B4BAC6', accent = '#8BAEDC', textOutline = true,
             },
         },
-        font = 'Segoe UI',
-        fontScale = 1.0,
-        window = { x = 24, y = 300, width = 560, height = 300 },  -- pixels, from the top left
+        font = 'Inter',             -- bundled with the page (web/kit/fonts)
+        window = { x = 28, y = 300, width = 480, height = 400 },  -- pixels, from the top left
 
         -- Text-to-speech uses the browser engine's speech synthesis (WebView2) when present.
         -- If it is absent, the client fires the event 'lcore-rpchat:tts' so another resource
         -- can speak instead. See README "Accessibility".
         ttsAllowed = true,
 
-        systemColor = '#F2C46B',
-        errorColor = '#FF7B7B',
+        systemColor = '#C6A477',    -- the SYSTEM label (Graphite warning)
+        errorColor = '#C98282',     -- the ERROR label (Graphite error)
     },
 }

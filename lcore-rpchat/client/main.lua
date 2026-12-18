@@ -180,29 +180,82 @@ local function holdGameInput()
     end
 end
 
+-- The keyboard goes back to the game a moment after the chat closes, so a key still held
+-- when it closed (the Enter that sent the line) is not read by the game as a fresh press:
+-- the game polls the keys' state, so a held Enter would make the character jump.
+local KEYBOARD_GRACE_MS = 250
+local releaseSeq = 0
+
 local function releaseGameInput()
     local cfg = state.config and state.config.ui.blockGameInput
     if type(cfg) ~= 'table' or cfg.enabled == false then return end
-    if cfg.keyboard ~= false then E.blockKeyboard(false) end
     if cfg.mouse ~= false then E.blockMouse(false) end
+    if cfg.keyboard ~= false then
+        releaseSeq = releaseSeq + 1
+        local mine = releaseSeq
+        E.thread(function()
+            E.wait(KEYBOARD_GRACE_MS)
+            -- Opened again meanwhile: the new open holds the keyboard.
+            if mine == releaseSeq and not state.open then E.blockKeyboard(false) end
+        end)
+    end
+end
+
+local watching = false
+
+-- Closes the chat's side of things. `tellPage` also tells the page (when the page did not
+-- start the close itself).
+local function markClosed(tellPage)
+    if not state.open then return end
+    state.open = false
+    E.focus(false)
+    releaseGameInput()
+    E.toServer('lcore-rpchat:typing', false)
+    if tellPage then E.nui('close', {}) end
+end
+
+-- While open, checks twice a second that a page still holds the NUI focus. If something
+-- else took it away (another resource's page, VI:MP), the chat closes and gives the game
+-- its mouse and keyboard back, instead of keeping them blocked with no way to type Esc.
+local function watchFocus()
+    if watching then return end
+    watching = true
+    E.thread(function()
+        E.wait(500)
+        while state.open do
+            if E.nuiFocused() == false then
+                E.log('the chat lost the NUI focus; closing it and giving the game its input back')
+                markClosed(true)
+                break
+            end
+            E.wait(500)
+        end
+        watching = false
+    end)
 end
 
 local function setOpen(on)
     if not state.config then return end
-    state.open = on
-    E.focus(on)
-    E.nui(on and 'open' or 'close', {})
-    if on then
-        holdGameInput()
-        E.toServer('lcore-rpchat:active')
-    else
-        releaseGameInput()
+    if not on then
+        markClosed(true)
+        return
     end
+    state.open = true
+    releaseSeq = releaseSeq + 1   -- cancels a pending keyboard release
+    E.focus(true)
+    E.nui('open', {})
+    holdGameInput()
+    watchFocus()
+    E.toServer('lcore-rpchat:active')
 end
 
 local function onKey(vk)
     return function()
-        if vk ~= state.activeVk or state.open then return end
+        if vk ~= state.activeVk then return end
+        -- Open and still focused: the key is being typed into the chat. Open but without
+        -- the focus (it was taken away): open it again properly, which also takes the
+        -- mouse and keyboard back in hand.
+        if state.open and E.nuiFocused() ~= false then return end
         setOpen(true)
     end
 end
@@ -223,7 +276,8 @@ local function bindKey(vk)
     if not state.mappingFallback then
         state.mappingFallback = true
         E.keyMapping('rpchat_open', 'Open chat', Keys.name(vk) or 'T', function()
-            if not state.open then setOpen(true) end
+            if state.open and E.nuiFocused() ~= false then return end
+            setOpen(true)
         end)
     end
     state.activeVk = vk
@@ -337,12 +391,7 @@ E.onNui('typing', function(data)
 end)
 
 E.onNui('close', function()
-    if state.open then
-        state.open = false
-        E.focus(false)
-        releaseGameInput()
-        E.toServer('lcore-rpchat:typing', false)
-    end
+    markClosed(false)
     return { ok = true }
 end)
 
