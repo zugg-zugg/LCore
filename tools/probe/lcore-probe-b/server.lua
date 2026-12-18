@@ -20,7 +20,7 @@ local function check(target, name, fn)
     report(target, ('%s %s%s'):format(pass and 'PASS' or 'FAIL', name, detail and (' (' .. tostring(detail) .. ')') or ''))
 end
 
-local function runServer(target)
+local function runServer(target, atStart)
     results = {}
 
     check(target, 'cross-resource include (@lcore-probe-a/shared/lib.lua)', function()
@@ -33,6 +33,14 @@ local function runServer(target)
         return type(back) == 'table' and back.n == 1 and back.touchedByA == true,
             mine.touchedByA and 'tables are SHARED by reference' or 'tables are copied'
     end)
+
+    if atStart then
+        -- After a restart of this resource, A must hold none of the old instance's function refs.
+        check(target, 'dead function refs dropped when their resource restarts', function()
+            local n = A:hookCount()
+            return n == 0, 'hooks A still holds from before: ' .. tostring(n)
+        end)
+    end
 
     check(target, 'function reference kept and called later', function()
         A:on(function(v) return v * 2 end)
@@ -106,5 +114,5 @@ end, false)
 
 CreateThread(function()
     Wait(2000)
-    runServer(0)
+    runServer(0, true)
 end)

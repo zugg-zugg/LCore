@@ -14,8 +14,9 @@
       const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
       let font = false, fontStatus = 'not checked';
       try {
+        // fonts.check() is true for a family nobody declared, so look for a declared, loaded Inter face.
         await document.fonts.load('500 14px Inter');
-        font = document.fonts.check('500 14px Inter');
+        font = [...document.fonts].some(f => f.family.replace(/["']/g, '') === 'Inter' && f.status === 'loaded');
         fontStatus = font ? 'Inter loaded' : 'Inter not available';
       } catch (e) { fontStatus = 'error: ' + e; }
       const body = JSON.stringify({ css: accent !== '', accent: accent || '(empty)', js: !!window.LKit, font, fontStatus });

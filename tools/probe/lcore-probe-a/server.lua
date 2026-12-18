@@ -9,14 +9,25 @@ exports('echo', function(t)
 end)
 
 -- Function references: B hands us functions, we call them later.
+-- A function reference dies when the resource that made it stops (a restart included): calling
+-- it then errors with "no such function reference". So each hook records its owner and is
+-- dropped when that resource stops. lcore-core's cross-resource hooks must do the same.
 exports('on', function(fn)
-    hooks[#hooks + 1] = fn
+    hooks[#hooks + 1] = { fn = fn, owner = GetInvokingResource() }
     return #hooks
 end)
 
+AddEventHandler('onResourceStop', function(res)
+    for i = #hooks, 1, -1 do
+        if hooks[i].owner == res then table.remove(hooks, i) end
+    end
+end)
+
+exports('hookCount', function() return #hooks end)
+
 exports('emit', function(v)
     local out = {}
-    for _, fn in ipairs(hooks) do out[#out + 1] = fn(v) end
+    for _, h in ipairs(hooks) do out[#out + 1] = h.fn(v) end
     return out
 end)
 
