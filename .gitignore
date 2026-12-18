@@ -9,3 +9,6 @@ server-logs/
 # Tooling
 node_modules/
 *.log
+
+# Notes and docs stay local (already-tracked READMEs are unaffected)
+*.md

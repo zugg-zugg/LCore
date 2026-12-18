@@ -2,23 +2,35 @@
 // Security: every piece of message text is inserted with textContent, never as HTML.
 // Opened in a normal browser (no GetParentResourceName), the page runs on demo data so
 // it can be styled without the game.
+// Shared controls and the window engine come from kit/kit.js (window.LKit, synced from ui-kit/).
 'use strict';
 
 (() => {
+  const K = window.LKit;
+  const VERSION = '1.2.0';
   const IN_GAME = typeof GetParentResourceName === 'function';
   const RES = IN_GAME ? GetParentResourceName() : 'lcore-rpchat';
   const $ = (id) => document.getElementById(id);
   const root = document.documentElement;
+  const make = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+
+  for (const n of document.querySelectorAll('[data-icon]')) n.appendChild(K.icon(n.dataset.icon));
 
   const el = {
-    chat: $('chat'), bar: $('bar'), log: $('log'), newPill: $('newPill'), presence: $('presence'),
-    threadBar: $('threadBar'), threadText: $('threadText'), replyBar: $('replyBar'), replyText: $('replyText'),
-    queue: $('queue'), channel: $('channel'), input: $('input'), counter: $('counter'),
-    settings: $('settings'), toast: $('toast'), snapGuide: $('snapGuide'),
-    copyModal: $('copyModal'), copyText: $('copyText'),
+    chat: $('chat'), head: $('chatHead'), log: $('log'), newPill: $('newPill'), presence: $('presence'),
+    headChannel: $('headChannel'), headMeta: $('headMeta'), sizeOut: $('sizeOut'),
+    threadBar: $('threadBar'), threadText: $('threadText'), replyBar: $('replyBar'),
+    replyName: $('replyName'), replyText: $('replyText'),
+    queue: $('queue'), channelSlot: $('channelSlot'), input: $('input'), counter: $('counter'),
+    settings: $('settings'), sNav: $('sNav'), sMain: $('sMain'), sPreview: $('sPreview'), previewChat: $('previewChat'),
     helpwin: $('helpwin'), hSearch: $('hSearch'), hList: $('hList'),
-    logwin: $('logwin'), lSearch: $('lSearch'), lChannel: $('lChannel'), lSpeaker: $('lSpeaker'),
-    lStarred: $('lStarred'), lSource: $('lSource'), lResults: $('lResults'), lCount: $('lCount'),
+    logwin: $('logwin'), lSearch: $('lSearch'), lStarred: $('lStarred'), lSource: $('lSource'),
+    lResults: $('lResults'), lCount: $('lCount'),
   };
 
   // State -------------------------------------------------------------------------------
@@ -33,6 +45,7 @@
     myId: null,
     session: Date.now().toString(36),
     seq: 0,
+    channel: null,         // the channel the input sends to
     thread: null,          // conversation shown in the chat window, or null for all
     logRecords: [],        // what the chat log window searches (see openLog)
     logFilters: { text: '', ch: '', speaker: '', starred: false },
@@ -49,11 +62,11 @@
     afkNearby: [],
     selfAfk: false,
     frequency: null,
-    unfaded: [],
     unseen: 0,
     canRebind: true,
     key: 'T',
     listeningKey: false,
+    section: 'general',    // settings section shown
   };
 
   function post(name, data) {
@@ -65,58 +78,79 @@
     }).then((r) => r.json()).catch(() => ({ ok: false }));
   }
 
-  let toastTimer = null;
-  function toast(text) {
-    el.toast.textContent = text;
-    el.toast.classList.remove('hidden');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.toast.classList.add('hidden'), 2600);
-  }
+  const toast = (text, tone) => K.toast(text, tone);
 
   // Settings ---------------------------------------------------------------------------------
+  //
+  // Version 2 settings came with the Graphite look. Saved version 1 settings keep the player's
+  // choices that still mean the same (timestamps, log, speech, window place...); their old
+  // colours and theme are dropped so everyone starts from the new look.
 
-  const CUSTOM_KEYS = ['theme', 'font', 'bg', 'bgAlpha', 'text', 'accent', 'inputBg', 'inputAlpha',
-    'shadow', 'speakerColors', 'channelColors', 'snapEdges', 'snapGrid', 'window', 'locked',
-    'logWindow', 'helpWindow'];
-  const FLOAT_KEYS = ['logWindow', 'helpWindow'];
+  const SETTINGS_V = 2;
+  const CUSTOM_KEYS = ['theme', 'font', 'accent', 'surfaceAlpha', 'inputAlpha', 'shadow', 'speakerColors',
+    'tintText', 'channelColors', 'snapEdges', 'snapGrid', 'window', 'locked', 'logWindow', 'helpWindow', 'settingsWindow'];
+  const FLOAT_KEYS = ['logWindow', 'helpWindow', 'settingsWindow'];
+  const V1_DROPPED = ['theme', 'font', 'accent', 'shadow', 'channelColors', 'speakerColors', 'snapGrid'];
+
+  const ACCENTS = [
+    ['#8BAEDC', 'Blue gray'], ['#9CC3B4', 'Teal gray'], ['#8DAB9C', 'Sage'], ['#B3A6D9', 'Lavender'],
+    ['#C6A477', 'Sand'], ['#C98282', 'Rose'], ['#E8EAF0', 'White'],
+  ];
+  // Speaker names: muted colours that read on Graphite, one per speaker.
+  const NAME_COLORS = ['#8BAEDC', '#B3A6D9', '#9CC3B4', '#D9BC93', '#D9A3B8', '#A3C9D9', '#C9C79B', '#B9B3E6', '#9FD0C0', '#E0B59C'];
+
+  function themeOf(id) {
+    const ui = S.cfg.ui;
+    return ui.themes[id] || ui.themes[ui.defaultTheme] || Object.values(ui.themes)[0] || {};
+  }
 
   function defaults(ui) {
-    const theme = ui.themes[ui.defaultTheme] || Object.values(ui.themes)[0] || {};
+    const t = ui.themes[ui.defaultTheme] || Object.values(ui.themes)[0] || {};
     return {
+      v: SETTINGS_V,
       theme: ui.defaultTheme,
       font: ui.font,
-      fontScale: ui.fontScale,
-      bg: theme.background || '#0e1016', bgAlpha: num(theme.backgroundAlpha, 0.6),
-      text: theme.text || '#e8e8ec', accent: theme.accent || '#7c9cff',
-      inputBg: theme.inputBackground || '#161a22', inputAlpha: num(theme.inputAlpha, 0.9),
-      shadow: true,
+      accent: isHex(t.accent) ? t.accent : '#8BAEDC',
+      surfaceAlpha: num(t.surfaceAlpha, 0.86),
+      inputAlpha: num(t.inputAlpha, 0.92),
+      shadow: !!t.textOutline,
+      fontSize: num(ui.fontSize, 13.5),
+      density: ui.density === 'compact' ? 'compact' : 'comfort',
+      channelLabels: true,
       speakerColors: true,
+      tintText: false,
       channelColors: {},
       hiddenChannels: {},
-      timestamps: ui.timestamps.enabled,
+      timestamps: !!ui.timestamps.enabled,
       timeFormat: ui.timestamps.format,
-      lifetime: ui.messageLifetimeSec,
+      closeFadeMs: num(ui.closeFadeMs, 300),
       contrast: false,
       tts: false, ttsRate: 1, ttsVoice: '', ttsChannels: {},
       shareTyping: true,
       localLog: !!(ui.localLog && ui.localLog.allowed && ui.localLog.defaultOn),
       locked: ui.startLocked !== false,
-      snapEdges: true, snapGrid: true,
+      snapEdges: true, snapGrid: false,
       window: { x: ui.window.x, y: ui.window.y, width: ui.window.width, height: ui.window.height },
-      logWindow: null,   // null: centred at the server's helpWindow size until moved
+      logWindow: null,      // null: centred until the player moves it
       helpWindow: null,
+      settingsWindow: null,
     };
   }
 
   function num(v, d) { return typeof v === 'number' && Number.isFinite(v) ? v : d; }
   const isHex = (s) => typeof s === 'string' && /^#[0-9a-fA-F]{6}$/.test(s);
+  const clampN = (v, lo, hi, d) => Math.min(hi, Math.max(lo, num(v, d)));
 
   // Saved settings are merged key by key and type-checked; anything odd falls back.
   function mergeSettings(def, saved, allowCustom) {
     const out = JSON.parse(JSON.stringify(def));
     if (!saved || typeof saved !== 'object') return out;
+    const old = saved.v !== SETTINGS_V;
+    if (old && typeof saved.fontScale === 'number') saved = Object.assign({}, saved, { fontSize: Math.round(13.5 * saved.fontScale * 2) / 2 });
     for (const k of Object.keys(def)) {
+      if (k === 'v') continue;
       if (!allowCustom && CUSTOM_KEYS.includes(k)) continue;
+      if (old && V1_DROPPED.includes(k)) continue;
       const v = saved[k];
       if (v === undefined || v === null) continue;
       if (k === 'window') {
@@ -129,21 +163,27 @@
         if (typeof v === 'object') for (const [ck, cv] of Object.entries(v)) {
           if (k === 'channelColors' ? isHex(cv) : typeof cv === 'boolean') out[k][ck] = cv;
         }
-      } else if (typeof v === typeof def[k] || (def[k] === null)) {
+      } else if (typeof v === typeof def[k] || def[k] === null) {
         out[k] = v;
       }
     }
-    for (const c of ['bg', 'text', 'accent', 'inputBg']) if (!isHex(out[c])) out[c] = def[c];
-    out.fontScale = Math.min(2, Math.max(0.75, num(out.fontScale, 1)));
-    out.lifetime = Math.min(600, Math.max(0, num(out.lifetime, def.lifetime)));
+    if (!S.cfg.ui.themes[out.theme]) out.theme = def.theme;
+    if (!isHex(out.accent)) out.accent = def.accent;
+    out.surfaceAlpha = clampN(out.surfaceAlpha, 0, 1, def.surfaceAlpha);
+    out.inputAlpha = clampN(out.inputAlpha, 0, 1, def.inputAlpha);
+    out.fontSize = clampN(out.fontSize, 10, 24, 13.5);
+    out.closeFadeMs = clampN(out.closeFadeMs, 0, 2000, 300);
+    out.ttsRate = clampN(out.ttsRate, 0.5, 2, 1);
+    if (out.density !== 'compact') out.density = 'comfort';
     if (!S.cfg.ui.fonts.includes(out.font)) out.font = def.font;
     if (!logAllowed()) out.localLog = false;
     if (!S.cfg.ui.allowCustomization) out.locked = true;
+    out.v = SETTINGS_V;
     return out;
   }
 
   function rgba(hex, a) {
-    const n = parseInt(hex.slice(1), 16);
+    const n = parseInt(String(hex).slice(1, 7), 16) || 0;
     return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${Math.min(1, Math.max(0, a))})`;
   }
 
@@ -155,28 +195,38 @@
 
   function applySettings() {
     const s = S.settings;
-    root.style.setProperty('--font', `'${s.font}', 'Segoe UI', system-ui, sans-serif`);
-    root.style.setProperty('--scale', String(s.fontScale));
-    root.style.setProperty('--bg', rgba(s.bg, s.bgAlpha));
-    root.style.setProperty('--text', s.text);
-    root.style.setProperty('--muted', rgba(s.text, 0.6));
-    root.style.setProperty('--accent', s.accent);
-    root.style.setProperty('--input-bg', rgba(s.inputBg, s.inputAlpha));
-    root.style.setProperty('--fade', `${num(S.cfg.ui.fadeSec, 2)}s`);
-    document.body.classList.toggle('contrast', !!s.contrast);
-    document.body.classList.toggle('shadow', !!s.shadow);
+    const t = themeOf(s.theme);
+    const set = (k, v) => root.style.setProperty(k, v);
+    set('--font', `'${s.font}', 'Inter', 'Segoe UI', system-ui, sans-serif`);
+    set('--fs', `${s.fontSize}px`);
+    set('--surface', rgba(t.surface || '#171A20', s.surfaceAlpha));
+    set('--elevated', rgba(t.elevated || '#222731', s.inputAlpha));
+    set('--text', t.text || '#E8EAF0');
+    set('--muted', t.muted || '#929AA8');
+    set('--accent', s.accent);
+    set('--fade', `${s.closeFadeMs}ms`);
+    const b = document.body.classList;
+    b.toggle('contrast', !!s.contrast);
+    b.toggle('outline', !!s.shadow);
+    b.toggle('compact', s.density === 'compact');
+    b.toggle('no-chips', !s.channelLabels);
+    b.toggle('tint', !!s.tintText);
+    b.toggle('theme-clear', s.surfaceAlpha < 0.05);
     el.chat.classList.toggle('locked', !!s.locked);
+    el.chat.classList.toggle('k-resizable', !s.locked && S.cfg.ui.allowCustomization);
     placeWindow();
   }
 
   function placeWindow() {
     const w = S.settings.window;
     const vw = window.innerWidth, vh = window.innerHeight;
-    w.width = Math.min(Math.max(300, w.width), vw);
-    w.height = Math.min(Math.max(160, w.height), vh);
-    w.x = Math.min(Math.max(0, w.x), Math.max(0, vw - w.width));
-    w.y = Math.min(Math.max(0, w.y), Math.max(0, vh - w.height));
-    Object.assign(el.chat.style, { left: `${w.x}px`, top: `${w.y}px`, width: `${w.width}px`, height: `${w.height}px` });
+    w.width = Math.round(Math.min(Math.max(300, w.width), vw));
+    w.height = Math.round(Math.min(Math.max(180, w.height), vh));
+    w.x = Math.round(Math.min(Math.max(0, w.x), Math.max(0, vw - w.width)));
+    w.y = Math.round(Math.min(Math.max(0, w.y), Math.max(0, vh - w.height)));
+    const st = el.chat.style;
+    st.left = `${w.x}px`; st.top = `${w.y}px`; st.width = `${w.width}px`; st.height = `${w.height}px`;
+    el.sizeOut.textContent = `${w.width} × ${w.height}`;
   }
 
   // Formatting ---------------------------------------------------------------------------------
@@ -196,18 +246,22 @@
     return (m.prefix ? m.prefix + ' ' : '') + (m.segs || []).map((s) => s.v).join('');
   }
 
-  // Stable, readable colour per speaker (golden-angle hue spread).
   function speakerColor(sid) {
-    const hue = (Number(sid) * 137.508) % 360;
-    return S.settings.contrast ? null : `hsl(${hue}, 70%, ${S.settings.bg && luminance(S.settings.bg) > 0.5 ? 32 : 72}%)`;
-  }
-  function luminance(hex) {
-    const n = parseInt(hex.slice(1), 16);
-    return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+    if (S.settings.contrast || sid === null || !Number.isFinite(sid)) return null;
+    return NAME_COLORS[Math.abs(Math.round(sid) * 7 + 3) % NAME_COLORS.length];
   }
 
-  function channelColor(m) {
-    return S.settings.channelColors[m.ch] || m.color || null;
+  function chanDef(id) { return S.cfg.channels.find((c) => c.id === id); }
+  function channelLabel(id) {
+    if (id === 'system') return 'System';
+    const c = chanDef(id);
+    return c ? c.label : id;
+  }
+  function channelColor(id) {
+    if (S.settings.channelColors[id]) return S.settings.channelColors[id];
+    if (id === 'system') return S.cfg.ui.systemColor || null;
+    const c = chanDef(id);
+    return c && c.color ? c.color.slice(0, 7) : null;
   }
 
   // Messages ----------------------------------------------------------------------------------
@@ -226,7 +280,7 @@
 
   function normalise(p, fromHistory) {
     if (!p || typeof p !== 'object' || !Array.isArray(p.segs)) return null;
-    const m = {
+    return {
       key: p.key || (p.id > 0 ? `${S.session}:${p.id}` : `${S.session}:l${++S.seq}`),
       id: Number(p.id) || 0,
       ch: String(p.ch || 'system'),
@@ -245,7 +299,6 @@
       session: p.session || S.session,
       old: !!fromHistory,
     };
-    return m;
   }
 
   function addMessage(p, fromHistory) {
@@ -265,6 +318,7 @@
       if (S.settings.localLog && logAllowed()) S.pendingLog.push(recordOf(m));
       speak(m);
     }
+    if (!el.settings.classList.contains('hidden')) renderPreview();
     return m;
   }
 
@@ -274,83 +328,139 @@
     return true;
   }
 
-  function renderRow(m) {
-    const row = document.createElement('div');
-    row.className = `msg st-${m.style}${m.kind ? ` kind-${m.kind}` : ''}`;
+  // Styles drawn as "Name · time" then the words. Others (actions, scenes, system) keep the
+  // server's own sentence, since their wording is the message.
+  const STRUCTURED = new Set(['speech', 'whisper', 'low', 'shout', 'megaphone', 'ooc', 'private', 'radio', 'department']);
+
+  // The channel label on a message. Local speech (the default channel) has none.
+  function chipText(m) {
+    if (m.ch === 'system') return m.kind === 'error' ? 'Error' : 'System';
+    if (m.style === 'action') return '';
+    const def = chanDef(m.ch);
+    const meta = (m.segs.find((s) => s.t === 'meta') || {}).v;
+    if (m.style === 'radio') return `${def ? def.label : 'Radio'}${meta ? ` ${meta}` : ''}`;
+    if (m.style === 'department') return meta || (def ? def.label : m.ch);
+    if (m.ch === S.cfg.defaultChannel) return '';
+    const p = m.prefix.replace(/^[[(]+|[\])]+$/g, '').trim();
+    if (p) return p;
+    return def ? def.label : '';
+  }
+
+  function chipNode(text, color) {
+    const c = make('span', 'k-chip', text);
+    if (color) c.style.setProperty('--chip', color);
+    return c;
+  }
+
+  function tsNode(m, lead) {
+    const ts = make('span', `ts${lead ? ' lead' : ''}`, formatTime(m.ts, S.settings.timeFormat));
+    ts.title = new Date(m.ts * 1000).toLocaleString();
+    return ts;
+  }
+
+  function renderRow(m, withTools) {
+    const s = S.settings;
+    const compact = s.density === 'compact';
+    const row = make('div', `msg st-${m.style}${m.kind ? ` kind-${m.kind}` : ''}`);
     row.dataset.key = m.key;
-    const col = channelColor(m);
-    if (col) row.style.setProperty('--msg-color', col);
+    const col = channelColor(m.ch) || m.color;
+    if (col) row.style.setProperty('--msg-color', col.slice(0, 7));
     const toYou = m.to && m.to.id === S.myId && m.session === S.session;
     if (toYou) row.classList.add('to-you');
-    if (feature('bookmarks') && isStarred(recordOf(m))) row.classList.add('starred');
+    const starred = feature('bookmarks') && isStarred(recordOf(m));
+    const nameCol = s.speakerColors && m.ch !== 'system' ? speakerColor(m.sid) : null;
+    if (nameCol) row.style.setProperty('--name', nameCol);
 
     if (m.reply && feature('replies')) {
-      const q = document.createElement('span');
-      q.className = 'quote';
-      q.textContent = `↪ ${m.reply.name}: ${m.reply.excerpt}`;
+      const q = make('span', 'quote');
+      q.appendChild(K.icon('reply'));
+      q.appendChild(document.createTextNode(`${m.reply.name}: ${m.reply.excerpt}`));
       q.title = 'Show the message this replies to';
       q.addEventListener('click', () => jumpTo(m.reply.id));
       row.appendChild(q);
     }
-    if (S.settings.timestamps && m.ts) {
-      const ts = document.createElement('span');
-      ts.className = 'ts';
-      ts.textContent = formatTime(m.ts, S.settings.timeFormat);
-      ts.title = new Date(m.ts * 1000).toLocaleString();
-      row.appendChild(ts);
-    }
-    if (m.prefix) {
-      const pr = document.createElement('span');
-      pr.className = 'prefix';
-      pr.textContent = m.prefix;
-      row.appendChild(pr);
-    }
-    for (const seg of m.segs) {
-      const s = document.createElement('span');
-      s.className = `s-${seg.t}`;
-      s.textContent = seg.v;
-      if (seg.t === 'name' && S.settings.speakerColors && m.sid !== null && m.ch !== 'system') {
-        const c = speakerColor(m.sid);
-        if (c) s.style.color = c;
+
+    const label = chipText(m);
+    const nameSeg = m.segs.find((x) => x.t === 'name');
+    const textSegs = m.segs.filter((x) => x.t === 'text');
+    const showTs = s.timestamps && m.ts;
+
+    if (STRUCTURED.has(m.style) && nameSeg && textSegs.length) {
+      const line = make('span', 'line');
+      if (showTs && compact) line.appendChild(tsNode(m, true));
+      if (label) line.appendChild(chipNode(label, col));
+      const id = (m.style === 'ooc' || m.style === 'private') ? (m.segs.find((x) => x.t === 'meta') || {}).v : null;
+      line.appendChild(make('span', 'who', `${nameSeg.v}${id ? ` [${id}]` : ''}`));
+      const target = m.to ? m.to.name : (m.segs.find((x) => x.t === 'target') || {}).v;
+      if (target) {
+        const to = make('span', 'to', ' to ');
+        to.appendChild(make('b', '', toYou ? 'you' : target));
+        line.appendChild(to);
       }
-      if (seg.t === 'target' && toYou) s.title = 'Addressed to you';
-      row.appendChild(s);
+      if (compact) line.appendChild(document.createTextNode(': '));
+      if (showTs && !compact) line.appendChild(tsNode(m, false));
+      if (starred) line.appendChild(starMark());
+      row.appendChild(line);
+      row.appendChild(make('span', 'body', textSegs.map((x) => x.v).join('')));
+    } else {
+      row.classList.add('inline');
+      if (showTs && compact) row.appendChild(tsNode(m, true));
+      if (label) row.appendChild(chipNode(label, m.ch === 'system' ? null : col));
+      // An action's leading "* " is the server's plain-text marker; the italics say it here.
+      const segs = m.style === 'action' && m.segs[0] && m.segs[0].t === 'fmt' && /^\*\s*$/.test(m.segs[0].v) ? m.segs.slice(1) : m.segs;
+      for (const seg of segs) {
+        const sp = make('span', `s-${seg.t}`, seg.v);
+        if (seg.t === 'target' && toYou) sp.title = 'Addressed to you';
+        row.appendChild(sp);
+      }
+      if (showTs && !compact) row.appendChild(tsNode(m, false));
+      if (starred) row.appendChild(starMark());
     }
-    row.appendChild(actionsFor(m));
+    if (withTools !== false) {
+      const tools = toolsFor(m);
+      if (tools) row.appendChild(tools);
+    }
     return row;
   }
 
-  function actionsFor(m) {
-    const box = document.createElement('span');
-    box.className = 'actions';
-    const add = (label, title, fn) => {
-      const b = document.createElement('button');
-      b.textContent = label;
-      b.title = title;
-      b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
-      box.appendChild(b);
-    };
-    const live = m.id > 0 && m.session === S.session && m.ch !== 'system';
-    if (live && feature('replies')) add('↩', 'Reply', () => startReply(m));
-    if (live && m.thread !== null && feature('threads')) add('🧵', 'Show this conversation', () => showThread(m));
-    const rec = recordOf(m);
-    if (feature('bookmarks')) add(isStarred(rec) ? '★' : '☆', 'Save message', () => toggleStar(rec));
-    if (feature('copy')) add('⧉', 'Copy', () => copyText(rec.text));
-    if (!box.childElementCount) box.classList.add('hidden');
-    return box;
+  function starMark() {
+    const s = make('span', 'star-mark');
+    s.title = 'Saved';
+    s.appendChild(K.icon('star'));
+    return s;
   }
 
-  function appendRow(m, live) {
-    const nearBottom = el.log.scrollHeight - el.log.scrollTop - el.log.clientHeight < 40;
-    const row = renderRow(m);
-    if (live) {
-      row.dataset.arrived = String(Date.now());
-      S.unfaded.push(row);
-    } else {
-      row.classList.add('faded');
+  function toolButton(iconName, label, fn) {
+    const b = make('button', 'k-ib');
+    b.type = 'button';
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.appendChild(K.icon(iconName));
+    b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
+    return b;
+  }
+
+  function toolsFor(m) {
+    const box = make('span', 'tools');
+    const live = m.id > 0 && m.session === S.session && m.ch !== 'system';
+    if (live && feature('replies')) box.appendChild(toolButton('reply', 'Reply', () => startReply(m)));
+    if (live && m.thread !== null && feature('threads')) box.appendChild(toolButton('thread', 'Show conversation', () => showThread(m)));
+    const rec = recordOf(m);
+    if (feature('bookmarks')) {
+      const b = toolButton('star', isStarred(rec) ? 'Remove from saved' : 'Save message', () => toggleStar(rec));
+      if (isStarred(rec)) b.setAttribute('aria-pressed', 'true');
+      box.appendChild(b);
     }
-    el.log.appendChild(row);
-    if (!S.open || nearBottom) {
+    if (feature('copy')) box.appendChild(toolButton('copy', 'Copy', () => copyText(rec.text)));
+    return box.childElementCount ? box : null;
+  }
+
+  const nearBottom = () => el.log.scrollHeight - el.log.scrollTop - el.log.clientHeight < 40;
+
+  function appendRow(m, live) {
+    const atBottom = nearBottom();
+    el.log.appendChild(renderRow(m));
+    if (!S.open || atBottom) {
       el.log.scrollTop = el.log.scrollHeight;
     } else if (live) {
       S.unseen += 1;
@@ -362,36 +472,18 @@
   // Rebuilds the visible log from state (after a filter or display setting changes).
   function rerender() {
     el.log.textContent = '';
-    S.unfaded = [];
-    for (const m of S.messages.filter(visible)) {
-      const row = renderRow(m);
-      row.classList.add('faded');
-      el.log.appendChild(row);
-    }
+    const frag = document.createDocumentFragment();
+    for (const m of S.messages.filter(visible)) frag.appendChild(renderRow(m));
+    el.log.appendChild(frag);
     el.log.scrollTop = el.log.scrollHeight;
     el.newPill.classList.add('hidden');
     S.unseen = 0;
+    if (!el.settings.classList.contains('hidden')) renderPreview();
   }
-
-  // Fading: unfocused, live lines fade after the lifetime. One cheap timer for all rows.
-  setInterval(() => {
-    if (S.open || !S.settings) return;
-    const life = S.settings.lifetime * 1000;
-    if (life <= 0) return;
-    const now = Date.now();
-    S.unfaded = S.unfaded.filter((row) => {
-      if (!row.isConnected) return false;
-      if (now - Number(row.dataset.arrived) > life) {
-        row.classList.add('faded');
-        return false;
-      }
-      return true;
-    });
-  }, 500);
 
   function jumpTo(serverId) {
     const m = S.byServerId.get(serverId);
-    if (!m) { toast('That message is no longer in your window.'); return; }
+    if (!m) { toast('That message is no longer in your window.', 'warn'); return; }
     if (!visible(m)) clearFilters();
     const row = el.log.querySelector(`[data-key="${CSS.escape(m.key)}"]`);
     if (row) {
@@ -412,7 +504,8 @@
 
   function startReply(m) {
     S.replyTo = m;
-    el.replyText.textContent = `Replying to ${m.name || 'message'}: ${plain(m).slice(0, 90)}`;
+    el.replyName.textContent = m.name || 'message';
+    el.replyText.textContent = plain(m).slice(0, 90);
     el.replyBar.classList.remove('hidden');
     el.input.focus();
   }
@@ -424,9 +517,9 @@
 
   function showThread(m) {
     S.thread = m.thread;
-    const root = S.byServerId.get(m.thread);
+    const first = S.byServerId.get(m.thread);
     const count = S.messages.filter((x) => x.session === S.session && x.thread === m.thread).length;
-    el.threadText.textContent = `Conversation${root ? ` started by ${root.name}` : ''}: ${count} message${count === 1 ? '' : 's'}`;
+    el.threadText.textContent = `Conversation${first ? ` started by ${first.name}` : ''} · ${count} message${count === 1 ? '' : 's'}`;
     el.threadBar.classList.remove('hidden');
     rerender();
   }
@@ -436,10 +529,10 @@
     const i = S.bookmarks.findIndex((b) => b.key === key);
     if (i >= 0) {
       S.bookmarks.splice(i, 1);
-      toast('Removed from saved messages');
+      toast('Removed from saved messages', 'info');
     } else {
       S.bookmarks.push({ key, ts: r.ts, ch: r.ch, sid: r.sid, name: r.name, target: r.target, text: r.text });
-      toast('Saved. Find it with /search and ★.');
+      toast('Saved. Find it with /search and the star filter.');
     }
     post('saveBookmarks', { bookmarks: S.bookmarks });
     rerender();
@@ -472,8 +565,7 @@
       let ok = false;
       try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
       ta.remove();
-      if (ok) toast('Copied');
-      else showCopyModal(text);
+      if (ok) toast('Copied'); else showCopyDialog(text);
     };
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(() => toast('Copied'), fallback);
@@ -482,11 +574,13 @@
     }
   }
 
-  function showCopyModal(text) {
-    el.copyText.value = text;
-    el.copyModal.classList.remove('hidden');
-    el.copyText.focus();
-    el.copyText.select();
+  function showCopyDialog(text) {
+    const ta = make('textarea');
+    ta.readOnly = true;
+    ta.value = text;
+    K.dialog({ title: 'Copy text', text: 'Press Ctrl+C to copy, then close.', body: ta, actions: [{ label: 'Close', kind: 'primary' }] });
+    ta.focus();
+    ta.select();
   }
 
   function exportLines(list) {
@@ -505,9 +599,9 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
-      toast(`Saving ${name}… If no file appears, use "Copy results".`);
+      toast(`Saving ${name}… If no file appears, use Copy results.`, 'info');
     } catch (e) {
-      showCopyModal(text);
+      showCopyDialog(text);
     }
   }
 
@@ -518,7 +612,7 @@
   function ttsChannelOn(ch) {
     const own = S.settings.ttsChannels[ch];
     if (typeof own === 'boolean') return own;
-    const def = S.cfg.channels.find((c) => c.id === ch);
+    const def = chanDef(ch);
     return !!(def && def.tts);
   }
 
@@ -548,7 +642,7 @@
       if (now - t.at > 12000) S.typingOthers.delete(sid);
       else parts.push(`${t.name} is typing…`);
     }
-    for (const a of S.afkNearby) parts.push(`${a.name} (AFK)`);
+    for (const a of S.afkNearby) parts.push(`${a.name} is AFK`);
     el.presence.textContent = parts.join(' · ');
     el.presence.classList.toggle('hidden', parts.length === 0);
   }
@@ -583,26 +677,54 @@
   }
 
   function updatePlaceholder() {
-    const ch = S.cfg.channels.find((c) => c.id === el.channel.value);
-    const col = ch && (S.settings.channelColors[ch.id] || ch.color);
-    if (col) el.channel.style.setProperty('--channel-color', col); else el.channel.style.removeProperty('--channel-color');
-    if (ch && ch.id === 'radio') {
-      el.input.placeholder = S.frequency ? `Radio ${S.frequency} MHz…` : 'Tune in first: /radio <frequency>';
+    const ch = chanDef(S.channel);
+    el.headChannel.textContent = ch ? ch.label : 'Chat';
+    el.headMeta.textContent = ch && ch.id === 'radio' && S.frequency ? `· ${S.frequency} MHz` : '';
+    if (S.queue.length) {
+      el.input.placeholder = `Enter sends the next queued line (${S.queue.length} waiting)`;
+    } else if (ch && ch.id === 'radio' && !S.frequency) {
+      el.input.placeholder = 'Tune in first: /radio <frequency>';
     } else {
-      el.input.placeholder = `${ch ? ch.label : 'Say'}… (/ for commands)`;
+      el.input.placeholder = 'Type a message… (/ for commands)';
     }
+  }
+
+  let channelPicker = null;
+
+  function setChannel(id) {
+    S.channel = id;
+    if (channelPicker) channelPicker.set(id);
+    updatePlaceholder();
+  }
+
+  function selectableChannels() {
+    const list = S.cfg.channels.filter((c) => c.selectable);
+    list.sort((a, b) => (a.id === S.cfg.defaultChannel ? -1 : b.id === S.cfg.defaultChannel ? 1 : a.label.localeCompare(b.label)));
+    return list;
+  }
+
+  function buildChannels() {
+    const items = selectableChannels().map((c) => ({ value: c.id, label: c.label }));
+    channelPicker = K.dropdown({
+      items, value: S.cfg.defaultChannel, label: 'Channel (Tab to change)',
+      onChange: (v) => { setChannel(v); el.input.focus(); },
+    });
+    channelPicker.el.title = 'Channel (Tab to change)';
+    el.channelSlot.textContent = '';
+    el.channelSlot.appendChild(channelPicker.el);
+    setChannel(S.cfg.defaultChannel);
   }
 
   // Commands the window handles itself. They never reach the server.
   const LOCAL_COMMANDS = {
     search: (rest) => {
-      if (!feature('search')) { toast('Chat search is turned off on this server.'); return; }
+      if (!feature('search')) { toast('Chat search is turned off on this server.', 'warn'); return; }
       openLog(rest);
     },
     timestamps: () => {
       S.settings.timestamps = !S.settings.timestamps;
       changed(true);
-      toast(`Timestamps ${S.settings.timestamps ? 'on' : 'off'}`);
+      toast(`Timestamps ${S.settings.timestamps ? 'on' : 'off'}`, 'info');
     },
     chatsettings: () => openSettings(),
     chatlayout: () => setLocked(!S.settings.locked),
@@ -617,21 +739,20 @@
     return true;
   }
 
+  function remember(text) {
+    S.inputHistory.push(text);
+    if (S.inputHistory.length > 50) S.inputHistory.shift();
+    S.historyPos = -1;
+  }
+
   // Returns true when the line went to the server, false for nothing or a command of the page
   // itself (/chatlayout, /search...), which opens something in the chat.
   function send(text) {
     text = text.trim();
     if (!text) return false;
-    if (localCommand(text)) {
-      S.inputHistory.push(text);
-      if (S.inputHistory.length > 50) S.inputHistory.shift();
-      S.historyPos = -1;
-      return false;
-    }
-    post('send', { text, channel: el.channel.value, replyTo: S.replyTo && feature('replies') ? S.replyTo.id : null });
-    S.inputHistory.push(text);
-    if (S.inputHistory.length > 50) S.inputHistory.shift();
-    S.historyPos = -1;
+    if (localCommand(text)) { remember(text); return false; }
+    post('send', { text, channel: S.channel, replyTo: S.replyTo && feature('replies') ? S.replyTo.id : null });
+    remember(text);
     cancelReply();
     return true;
   }
@@ -639,33 +760,27 @@
   function renderQueue() {
     el.queue.textContent = '';
     S.queue.forEach((text, i) => {
-      const li = document.createElement('li');
-      const span = document.createElement('span');
-      span.textContent = text;
-      span.title = 'Click to edit';
-      span.addEventListener('click', () => {
+      const li = make('li');
+      const t = make('span', 't', text);
+      t.title = 'Click to edit';
+      t.addEventListener('click', () => {
         el.input.value = text;
         S.queue.splice(i, 1);
         renderQueue();
         el.input.focus();
         updateCounter();
       });
-      const del = document.createElement('button');
-      del.textContent = '✕';
-      del.title = 'Remove';
-      del.addEventListener('click', () => { S.queue.splice(i, 1); renderQueue(); });
-      li.append(span, ' ', del);
+      li.append(make('span', 'n', `${i + 1}.`), t, toolButton('x', 'Remove', () => { S.queue.splice(i, 1); renderQueue(); }));
       el.queue.appendChild(li);
     });
     el.queue.classList.toggle('hidden', S.queue.length === 0);
-    el.input.placeholder = S.queue.length ? `Enter sends the next queued line (${S.queue.length} waiting)` : el.input.placeholder;
-    if (!S.queue.length) updatePlaceholder();
+    updatePlaceholder();
   }
 
   function queueCurrent() {
     const text = el.input.value.trim();
     if (!text) return;
-    if (S.queue.length >= (S.cfg.ui.maxQueued || 10)) { toast('The speech queue is full.'); return; }
+    if (S.queue.length >= (S.cfg.ui.maxQueued || 10)) { toast('The speech queue is full.', 'warn'); return; }
     S.queue.push(text);
     el.input.value = '';
     updateCounter();
@@ -676,7 +791,28 @@
   // Enter: sends the line (or, with an empty box, the next queued one). With ui.closeOnSend the
   // chat then closes, as does Enter on an empty box with nothing queued, so the player is back
   // in the game at once; T opens it again. A command of the page itself keeps it open.
-  function submitInput() {
+  // A chat closed by a key closes when that key is let go, not when it goes down. The game
+  // reads the keys' state, so a key still held as the game gets the keyboard back would count
+  // as a press there (Enter makes the character jump, Esc opens the pause menu). The client
+  // script also gives the keyboard back a moment late, for keys VI:MP never shows the page.
+  let releaseKey = null;
+  let releaseTimer = null;
+
+  function closeOnRelease(key) {
+    releaseKey = key;
+    clearTimeout(releaseTimer);
+    // If the release never arrives (focus moved away), close anyway.
+    releaseTimer = setTimeout(() => { releaseKey = null; closeChat(); }, 1500);
+  }
+
+  document.addEventListener('keyup', (e) => {
+    if (!releaseKey || e.key !== releaseKey) return;
+    releaseKey = null;
+    clearTimeout(releaseTimer);
+    closeChat();
+  }, true);
+
+  function submitInput(viaKey) {
     const text = el.input.value;
     let sent = false;
     let nothing = false;
@@ -691,7 +827,11 @@
     }
     updateCounter();
     setTyping(false);
-    if ((sent || nothing) && S.cfg.ui.closeOnSend !== false) closeChat();
+    if ((sent || nothing) && S.cfg.ui.closeOnSend !== false) {
+      if (viaKey) closeOnRelease('Enter'); else closeChat();
+    } else if (!viaKey && S.open && el.settings.classList.contains('hidden')) {
+      el.input.focus();
+    }
   }
 
   el.input.addEventListener('input', () => {
@@ -712,7 +852,8 @@
       // Handled here only: /chatlayout moves focus to the window, and the same key must not
       // then reach the layout keys and lock it again.
       e.stopPropagation();
-      if (e.shiftKey) queueCurrent(); else submitInput();
+      if (e.repeat || releaseKey) return;  // held down: one line, one close
+      if (e.shiftKey) queueCurrent(); else submitInput(true);
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       if (!S.inputHistory.length) return;
       if (e.key === 'ArrowUp') S.historyPos = S.historyPos < 0 ? S.inputHistory.length - 1 : Math.max(0, S.historyPos - 1);
@@ -723,164 +864,141 @@
       updateCounter();
     } else if (e.key === 'Tab') {
       e.preventDefault();
-      const opts = [...el.channel.options];
-      const i = opts.findIndex((o) => o.value === el.channel.value);
-      el.channel.value = opts[(i + (e.shiftKey ? opts.length - 1 : 1)) % opts.length].value;
-      updatePlaceholder();
+      const list = selectableChannels();
+      if (!list.length) return;
+      const i = list.findIndex((c) => c.id === S.channel);
+      setChannel(list[(i + (e.shiftKey ? list.length - 1 : 1)) % list.length].id);
     }
   });
+
+  const isOpen = (w) => !w.classList.contains('hidden');
 
   document.addEventListener('keydown', (e) => {
     if (S.listeningKey) return;
     if (layoutKey(e)) { e.preventDefault(); return; }
     if (e.key !== 'Escape') return;
-    if (!el.copyModal.classList.contains('hidden')) { el.copyModal.classList.add('hidden'); return; }
-    if (!el.settings.classList.contains('hidden')) { el.settings.classList.add('hidden'); return; }
-    if (!el.helpwin.classList.contains('hidden')) { closeHelp(); return; }
-    if (!el.logwin.classList.contains('hidden')) { closeLog(); return; }
+    if (document.querySelector('.k-scrim')) return;   // the dialog closes itself
+    if (isOpen(el.settings)) { closeSettings(); return; }
+    if (isOpen(el.helpwin)) { closeHelp(); return; }
+    if (isOpen(el.logwin)) { closeLog(); return; }
     if (S.replyTo) { cancelReply(); return; }
     if (S.thread !== null) { clearFilters(); return; }
-    closeChat();
+    if (!e.repeat && !releaseKey) closeOnRelease('Escape');
   });
 
   $('btnLock').addEventListener('click', () => setLocked(true));
+  $('btnLayout').addEventListener('click', () => setLocked(false));
+  $('btnSearch').addEventListener('click', () => LOCAL_COMMANDS.search(''));
+  $('btnSettings').addEventListener('click', () => (isOpen(el.settings) ? closeSettings() : openSettings()));
+  $('btnClose').addEventListener('click', () => closeChat());
+  $('btnSend').addEventListener('click', () => submitInput(false));
   $('replyClose').addEventListener('click', cancelReply);
   $('threadClose').addEventListener('click', clearFilters);
-  $('copyClose').addEventListener('click', () => el.copyModal.classList.add('hidden'));
-  el.channel.addEventListener('change', () => { updatePlaceholder(); el.input.focus(); });
   el.newPill.addEventListener('click', () => {
     el.log.scrollTop = el.log.scrollHeight;
     el.newPill.classList.add('hidden');
     S.unseen = 0;
   });
   el.log.addEventListener('scroll', () => {
-    if (el.log.scrollHeight - el.log.scrollTop - el.log.clientHeight < 40) {
-      el.newPill.classList.add('hidden');
-      S.unseen = 0;
-    }
+    if (nearBottom()) { el.newPill.classList.add('hidden'); S.unseen = 0; }
   });
 
   // Open / close -------------------------------------------------------------------------------
 
   function openChat() {
+    releaseKey = null;
+    clearTimeout(releaseTimer);
     S.open = true;
-    el.chat.classList.remove('idle');
+    el.chat.classList.remove('closed');
     el.log.scrollTop = el.log.scrollHeight;
-    setTimeout(() => el.input.focus(), 0);
+    setTimeout(() => (S.settings.locked ? el.input : el.chat).focus(), 0);
+  }
+
+  // Closes the chat's windows. Each part of the page that holds focus lets it go.
+  function hideAll() {
+    K.closeMenu();
+    for (const s of document.querySelectorAll('.k-scrim')) s.remove();
+    el.settings.classList.add('hidden');
+    closeLog();
+    closeHelp();
+    el.chat.classList.add('closed');
+    el.input.blur();
+    setTyping(false);
+    el.log.scrollTop = el.log.scrollHeight;
+    el.newPill.classList.add('hidden');
+    S.unseen = 0;
   }
 
   function closeChat() {
     if (!S.open) return;
     S.open = false;
-    el.settings.classList.add('hidden');
-    closeLog();
-    closeHelp();
-    el.chat.classList.add('idle');
-    el.input.blur();
-    setTyping(false);
-    // Lines already read do not pop back up when the window goes idle.
-    for (const row of el.log.children) row.classList.add('faded');
-    S.unfaded = [];
-    el.log.scrollTop = el.log.scrollHeight;
+    hideAll();
     post('close', {});
   }
 
-  // Dragging, resizing, snapping ----------------------------------------------------------------
+  // Windows: moving, resizing, snapping ---------------------------------------------------------
   //
-  // One routine moves and resizes every window. `mode` is 'move' or a corner: nw, ne, sw, se.
-  // A box is { rect(): the stored {x, y, width, height}, place(), minW, minH, snap, canDrag() }.
+  // kit.js moves and resizes every window. Here: where they start, the snapping, and saving.
 
-  function snap(w, mode) {
+  // Edges pull the window in as it moves; the grid (if on) applies when it is let go.
+  function snapRect(r, mode, end, min) {
     const vw = window.innerWidth, vh = window.innerHeight;
-    const grid = S.cfg.ui.snapping.gridPx || 10;
     const edge = S.cfg.ui.snapping.edgePx || 18;
-    const round = (v) => Math.round(v / grid) * grid;
+    const grid = S.cfg.ui.snapping.gridPx || 10;
+    const g = (v) => Math.round(v / grid) * grid;
+    const useGrid = end && S.settings.snapGrid;
+    const useEdge = S.settings.snapEdges;
     if (mode === 'move') {
-      if (S.settings.snapGrid) { w.x = round(w.x); w.y = round(w.y); }
-      if (S.settings.snapEdges) {
-        if (Math.abs(w.x) < edge) w.x = 0;
-        if (Math.abs(w.y) < edge) w.y = 0;
-        if (Math.abs(vw - (w.x + w.width)) < edge) w.x = vw - w.width;
-        if (Math.abs(vh - (w.y + w.height)) < edge) w.y = vh - w.height;
+      if (useGrid) { r.x = g(r.x); r.y = g(r.y); }
+      if (useEdge) {
+        if (r.x < edge) r.x = 0;
+        if (r.y < edge) r.y = 0;
+        if (vw - (r.x + r.width) < edge) r.x = vw - r.width;
+        if (vh - (r.y + r.height) < edge) r.y = vh - r.height;
       }
-      return w;
+      r.x = Math.max(0, Math.min(r.x, vw - r.width));
+      r.y = Math.max(0, Math.min(r.y, vh - r.height));
+      return r;
     }
-    const right = w.x + w.width, bottom = w.y + w.height;
-    if (S.settings.snapGrid) {
-      if (mode.includes('e')) w.width = round(right) - w.x;
-      if (mode.includes('s')) w.height = round(bottom) - w.y;
-      if (mode.includes('w')) { w.x = round(w.x); w.width = right - w.x; }
-      if (mode.includes('n')) { w.y = round(w.y); w.height = bottom - w.y; }
+    let L = r.x, T = r.y, R = r.x + r.width, B = r.y + r.height;
+    const has = (c) => mode.includes(c);
+    if (useGrid) {
+      if (has('w')) L = g(L);
+      if (has('e')) R = Math.min(vw, g(R));
+      if (has('n')) T = g(T);
+      if (has('s')) B = Math.min(vh, g(B));
     }
-    if (S.settings.snapEdges) {
-      if (mode.includes('e') && Math.abs(vw - (w.x + w.width)) < edge) w.width = vw - w.x;
-      if (mode.includes('s') && Math.abs(vh - (w.y + w.height)) < edge) w.height = vh - w.y;
-      if (mode.includes('w') && Math.abs(w.x) < edge) { w.width += w.x; w.x = 0; }
-      if (mode.includes('n') && Math.abs(w.y) < edge) { w.height += w.y; w.y = 0; }
+    if (useEdge) {
+      if (has('w') && L < edge) L = 0;
+      if (has('e') && vw - R < edge) R = vw;
+      if (has('n') && T < edge) T = 0;
+      if (has('s') && vh - B < edge) B = vh;
     }
-    return w;
+    if (R - L < min.w || B - T < min.h) return r;
+    return { x: L, y: T, width: R - L, height: B - T };
   }
 
-  function dragRect(r0, mode, dx, dy, minW, minH) {
-    const r = { ...r0 };
-    if (mode === 'move') { r.x += dx; r.y += dy; return r; }
-    if (mode.includes('e')) r.width = r0.width + dx;
-    if (mode.includes('s')) r.height = r0.height + dy;
-    if (mode.includes('w')) { r.width = r0.width - dx; r.x = r0.x + dx; }
-    if (mode.includes('n')) { r.height = r0.height - dy; r.y = r0.y + dy; }
-    // At the minimum size the opposite edge stays where it was.
-    if (r.width < minW) { if (mode.includes('w')) r.x = r0.x + r0.width - minW; r.width = minW; }
-    if (r.height < minH) { if (mode.includes('n')) r.y = r0.y + r0.height - minH; r.height = minH; }
-    return r;
-  }
-
-  function beginDrag(e, box, mode) {
-    if (e.button !== 0 || (box.canDrag && !box.canDrag())) return;
-    if (mode === 'move' && e.target.closest('button, input, select')) return;
-    e.preventDefault();
-    const r0 = { ...box.rect() };
-    const mx = e.clientX, my = e.clientY;
-    const target = e.currentTarget;
-    target.setPointerCapture(e.pointerId);
-    const move = (ev) => {
-      Object.assign(box.rect(), dragRect(r0, mode, ev.clientX - mx, ev.clientY - my, box.minW, box.minH));
-      if (box.snap) {
-        const preview = snap({ ...box.rect() }, mode);
-        Object.assign(el.snapGuide.style, { left: `${preview.x}px`, top: `${preview.y}px`, width: `${preview.width}px`, height: `${preview.height}px` });
-        el.snapGuide.classList.remove('hidden');
-      }
-      box.place();
-    };
-    const up = () => {
-      target.removeEventListener('pointermove', move);
-      target.removeEventListener('pointerup', up);
-      target.removeEventListener('pointercancel', up);
-      el.snapGuide.classList.add('hidden');
-      if (box.snap) Object.assign(box.rect(), snap({ ...box.rect() }, mode));
-      box.place();
-      saveSettings();
-    };
-    target.addEventListener('pointermove', move);
-    target.addEventListener('pointerup', up);
-    target.addEventListener('pointercancel', up);
-  }
-
-  function attachDrag(container, handle, box) {
-    handle.addEventListener('pointerdown', (e) => beginDrag(e, box, 'move'));
-    for (const c of container.querySelectorAll(':scope > .rz')) {
-      c.addEventListener('pointerdown', (e) => beginDrag(e, box, c.dataset.mode));
-    }
-  }
-
-  attachDrag(el.chat, el.bar, {
-    rect: () => S.settings.window, place: placeWindow, minW: 300, minH: 160, snap: true,
+  const CHAT_MIN = { w: 300, h: 180 };
+  const TOOL_MIN = { w: 320, h: 220 };
+  K.makeWindow(el.chat, {
+    handle: el.head,
+    rect: () => S.settings.window,
+    apply: placeWindow,
+    min: CHAT_MIN,
     canDrag: () => S.cfg.ui.allowCustomization && !S.settings.locked,
+    snap: (r, mode, end) => snapRect(r, mode, end, CHAT_MIN),
+    onChange: (r, end) => { if (end) { saveSettings(); if (S.section === 'window') refreshSettings(); } },
   });
 
-  // Floating windows: their own position and size, centred until the player moves them.
+  // Tool windows: centred at their default size until the player moves them.
+  const FLOAT_SIZE = {
+    logWindow: () => S.cfg.ui.helpWindow || { width: 720, height: 520 },
+    helpWindow: () => S.cfg.ui.helpWindow || { width: 520, height: 440 },
+    settingsWindow: () => ({ width: 880, height: 600 }),
+  };
   function floatRect(key) {
     if (!S.settings[key]) {
-      const size = S.cfg.ui.helpWindow || {};
+      const size = key === 'logWindow' ? { width: 720, height: 520 } : FLOAT_SIZE[key]();
       const width = Math.min(num(size.width, 520), window.innerWidth - 20);
       const height = Math.min(num(size.height, 440), window.innerHeight - 20);
       S.settings[key] = { x: Math.round((window.innerWidth - width) / 2), y: Math.round((window.innerHeight - height) / 2), width, height };
@@ -891,24 +1009,37 @@
   function placeFloating(panel, key) {
     const w = floatRect(key);
     const vw = window.innerWidth, vh = window.innerHeight;
-    w.width = Math.min(Math.max(320, w.width), vw);
-    w.height = Math.min(Math.max(220, w.height), vh);
-    w.x = Math.min(Math.max(0, w.x), Math.max(0, vw - w.width));
-    w.y = Math.min(Math.max(0, w.y), Math.max(0, vh - w.height));
-    Object.assign(panel.style, { left: `${w.x}px`, top: `${w.y}px`, width: `${w.width}px`, height: `${w.height}px` });
+    w.width = Math.round(Math.min(Math.max(TOOL_MIN.w, w.width), vw));
+    w.height = Math.round(Math.min(Math.max(TOOL_MIN.h, w.height), vh));
+    w.x = Math.round(Math.min(Math.max(0, w.x), Math.max(0, vw - w.width)));
+    w.y = Math.round(Math.min(Math.max(0, w.y), Math.max(0, vh - w.height)));
+    const st = panel.style;
+    st.left = `${w.x}px`; st.top = `${w.y}px`; st.width = `${w.width}px`; st.height = `${w.height}px`;
   }
 
-  for (const [panel, key] of [[el.logwin, 'logWindow'], [el.helpwin, 'helpWindow']]) {
-    attachDrag(panel, panel.querySelector('.panel-head'), {
-      rect: () => floatRect(key), place: () => placeFloating(panel, key), minW: 320, minH: 220, snap: false,
-    });
+  const FLOATING = [[el.logwin, 'logWindow'], [el.helpwin, 'helpWindow'], [el.settings, 'settingsWindow']];
+  const floatWin = new Map();
+  for (const [panel, key] of FLOATING) {
+    floatWin.set(panel, K.makeWindow(panel, {
+      handle: panel.querySelector(':scope > .k-head'),
+      rect: () => floatRect(key),
+      apply: () => placeFloating(panel, key),
+      min: TOOL_MIN,
+      snap: (r, mode, end) => snapRect(r, mode, end, TOOL_MIN),
+      onChange: (r, end) => { if (end) saveSettings(); },
+    }));
+  }
+
+  function showFloating(panel, key) {
+    panel.classList.remove('hidden');
+    placeFloating(panel, key);
+    floatWin.get(panel).raise();
   }
 
   window.addEventListener('resize', () => {
     if (!S.settings) return;
     placeWindow();
-    if (!el.logwin.classList.contains('hidden')) placeFloating(el.logwin, 'logWindow');
-    if (!el.helpwin.classList.contains('hidden')) placeFloating(el.helpwin, 'helpWindow');
+    for (const [panel, key] of FLOATING) if (isOpen(panel)) placeFloating(panel, key);
   });
 
   // Command help window (/chathelp) -----------------------------------------------------------------
@@ -919,7 +1050,7 @@
     if (feature('search')) list.push({ usage: '/search [text]', aliases: [], text: 'Search your chat log in a separate window.' });
     list.push({ usage: '/timestamps', aliases: ['/ts'], text: 'Turn message timestamps on or off.' });
     list.push({ usage: '/chatsettings', aliases: [], text: 'Open the chat settings.' });
-    list.push({ usage: '/chatlayout', aliases: [], text: 'Unlock the chat window to move, resize or restyle it, or lock it again.' });
+    list.push({ usage: '/chatlayout', aliases: [], text: 'Unlock the chat window to move or resize it, or lock it again.' });
     return list.map((e) => Object.assign(e, { group: 'Chat window' }));
   }
 
@@ -929,17 +1060,15 @@
       aliases: Array.isArray(e.aliases) ? e.aliases.map(String) : [], text: String(e.text || ''),
     }));
     S.helpEntries = [...clean, ...windowCommands()];
-    el.settings.classList.add('hidden');
     closeLog();
-    el.helpwin.classList.remove('hidden');
-    placeFloating(el.helpwin, 'helpWindow');
+    showFloating(el.helpwin, 'helpWindow');
     el.hSearch.value = '';
     renderHelp();
     el.hSearch.focus();
   }
 
   function closeHelp() {
-    if (el.helpwin.classList.contains('hidden')) return;
+    if (!isOpen(el.helpwin)) return;
     el.helpwin.classList.add('hidden');
     if (S.open) el.input.focus();
   }
@@ -955,28 +1084,14 @@
       count += 1;
       if (e.group !== group) {
         group = e.group;
-        const h = document.createElement('div');
-        h.className = 'group-head';
-        h.textContent = group;
-        el.hList.appendChild(h);
+        el.hList.appendChild(make('span', 'k-lbl', group));
       }
-      const row = document.createElement('div');
-      row.className = 'cmd';
+      const row = make('div', 'cmd');
       row.tabIndex = 0;
       row.setAttribute('role', 'listitem');
-      const code = document.createElement('code');
-      code.textContent = e.usage;
-      row.appendChild(code);
-      if (e.aliases.length) {
-        const al = document.createElement('span');
-        al.className = 'aliases';
-        al.textContent = `also ${e.aliases.join(', ')}`;
-        row.appendChild(al);
-      }
-      const d = document.createElement('div');
-      d.className = 'desc';
-      d.textContent = e.text;
-      row.appendChild(d);
+      row.appendChild(make('code', '', e.usage));
+      if (e.aliases.length) row.appendChild(make('span', 'aliases', e.aliases.join(' ')));
+      row.appendChild(make('div', 'desc', e.text));
       const use = () => {
         const name = e.usage.match(/^\/[\w-]+/);
         if (!name) return;
@@ -985,46 +1100,26 @@
         el.input.focus();
       };
       row.addEventListener('click', use);
-      row.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); use(); } });
+      row.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); use(); } });
       el.hList.appendChild(row);
     }
-    if (!count) {
-      const none = document.createElement('p');
-      none.className = 'note';
-      none.textContent = 'No command matches.';
-      el.hList.appendChild(none);
-    }
+    if (!count) el.hList.appendChild(make('p', 'empty', 'No command matches.'));
   }
 
   el.hSearch.addEventListener('input', renderHelp);
   $('helpClose').addEventListener('click', closeHelp);
 
-  // Channel menu -----------------------------------------------------------------------------
-
-  function channelLabel(id) {
-    if (id === 'system') return 'System';
-    const c = S.cfg.channels.find((x) => x.id === id);
-    return c ? c.label : id;
-  }
-
-  function buildChannels() {
-    el.channel.textContent = '';
-    const selectable = S.cfg.channels.filter((c) => c.selectable);
-    selectable.sort((a, b) => (a.id === S.cfg.defaultChannel ? -1 : b.id === S.cfg.defaultChannel ? 1 : a.label.localeCompare(b.label)));
-    for (const c of selectable) {
-      const o = document.createElement('option');
-      o.value = c.id;
-      o.textContent = c.label;
-      el.channel.appendChild(o);
-    }
-    el.channel.value = S.cfg.defaultChannel;
-    updatePlaceholder();
-  }
-
   // Chat log window (/search) -------------------------------------------------------------------
   //
   // With the local log on, it searches every line saved on this computer (the pending ones
   // are written first). With it off, it searches this session's messages.
+
+  const lChannel = K.dropdown({ items: [{ value: '', label: 'All channels' }], value: '', label: 'Channel', width: 140,
+    onChange: (v) => { S.logFilters.ch = v; renderResults(); } });
+  const lSpeaker = K.dropdown({ items: [{ value: '', label: 'Everyone' }], value: '', label: 'Character', width: 140,
+    onChange: (v) => { S.logFilters.speaker = v; renderResults(); } });
+  $('lChannelSlot').appendChild(lChannel.el);
+  $('lSpeakerSlot').appendChild(lSpeaker.el);
 
   function decodeLine(line) {
     const f = line.split('\t');
@@ -1043,9 +1138,8 @@
   }
 
   function openLog(query) {
-    el.settings.classList.add('hidden');
-    el.logwin.classList.remove('hidden');
-    placeFloating(el.logwin, 'logWindow');
+    closeHelp();
+    showFloating(el.logwin, 'logWindow');
     el.lStarred.classList.toggle('hidden', !feature('bookmarks'));
     if (!feature('bookmarks')) S.logFilters.starred = false;
     if (typeof query === 'string') el.lSearch.value = query;
@@ -1062,18 +1156,19 @@
     };
     if (!useLog) {
       done(fromSession(), logAllowed()
-        ? 'Searching this session only. Turn on "Keep a chat log on this computer" in /chatsettings to search past sessions.'
-        : 'Searching this session only.');
+        ? 'This session only. Turn on "Keep a chat log on this computer" in /chatsettings to search past sessions.'
+        : 'This session only.');
       return;
     }
     flushLog().then(() => post('readLog', {})).then((r) => {
       const lines = r && Array.isArray(r.lines) ? r.lines : [];
       const records = lines.map(decodeLine).filter(Boolean);
-      done(records, `Searching ${records.length} line${records.length === 1 ? '' : 's'} saved on this computer.`);
+      done(records, `This session and your saved log on this computer · ${records.length.toLocaleString()} line${records.length === 1 ? '' : 's'}`);
     });
   }
 
   function closeLog() {
+    if (!isOpen(el.logwin)) return;
     el.logwin.classList.add('hidden');
     S.logRecords = [];
     el.lResults.textContent = '';
@@ -1083,13 +1178,13 @@
   function fillLogFilters() {
     const chans = new Set(S.logRecords.map((r) => r.ch));
     const names = new Set(S.logRecords.map((r) => r.name).filter(Boolean));
-    const keepCh = el.lChannel.value, keepName = el.lSpeaker.value;
-    fillSelect(el.lChannel, [['', 'All channels'], ...[...chans].map((c) => [c, channelLabel(c)]).sort((a, b) => a[1].localeCompare(b[1]))]);
-    fillSelect(el.lSpeaker, [['', 'Everyone'], ...[...names].sort((a, b) => a.localeCompare(b)).map((n) => [n, n])]);
-    el.lChannel.value = chans.has(keepCh) ? keepCh : '';
-    el.lSpeaker.value = names.has(keepName) ? keepName : '';
-    S.logFilters.ch = el.lChannel.value;
-    S.logFilters.speaker = el.lSpeaker.value;
+    lChannel.setItems([{ value: '', label: 'All channels' },
+      ...[...chans].map((c) => ({ value: c, label: channelLabel(c) })).sort((a, b) => a.label.localeCompare(b.label))]);
+    lSpeaker.setItems([{ value: '', label: 'Everyone' }, ...[...names].sort((a, b) => a.localeCompare(b)).map((n) => ({ value: n, label: n }))]);
+    if (!chans.has(S.logFilters.ch)) S.logFilters.ch = '';
+    if (!names.has(S.logFilters.speaker)) S.logFilters.speaker = '';
+    lChannel.set(S.logFilters.ch);
+    lSpeaker.set(S.logFilters.speaker);
   }
 
   const MAX_RESULTS = 500;
@@ -1103,52 +1198,58 @@
     S.lastResults = found;
     const shown = found.slice(-MAX_RESULTS);
     el.lResults.textContent = '';
-    for (const r of shown) el.lResults.appendChild(resultRow(r, f.text));
+    const frag = document.createDocumentFragment();
+    for (const r of shown) frag.appendChild(resultRow(r, f.text));
+    el.lResults.appendChild(frag);
+    if (!shown.length) el.lResults.appendChild(make('p', 'empty', f.text || f.ch || f.speaker || f.starred ? 'Nothing matches.' : 'No messages yet.'));
     el.lCount.textContent = found.length > shown.length
-      ? `${found.length} matches, showing the newest ${shown.length}` : `${found.length} match${found.length === 1 ? '' : 'es'}`;
+      ? `${found.length.toLocaleString()} results, showing the newest ${shown.length}` : `${found.length} result${found.length === 1 ? '' : 's'}`;
     el.lResults.scrollTop = el.lResults.scrollHeight;
   }
 
-  function resultRow(r, needle) {
-    const row = document.createElement('div');
-    row.className = 'result';
-    row.setAttribute('role', 'listitem');
-    const def = S.cfg.channels.find((c) => c.id === r.ch);
-    const col = S.settings.channelColors[r.ch] || (def && def.color) || (r.ch === 'system' ? S.cfg.ui.systemColor : null);
-    if (col) row.style.setProperty('--msg-color', col);
-    const ts = document.createElement('span');
-    ts.className = 'ts';
-    const d = new Date(r.ts * 1000);
-    ts.textContent = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${formatTime(r.ts, S.settings.timeFormat)}`;
-    const chan = document.createElement('span');
-    chan.className = 'chan';
-    chan.textContent = `[${channelLabel(r.ch)}]`;
-    row.append(ts, chan);
-    // Highlight matches with text nodes and <mark>, never HTML.
-    const text = r.text;
+  // Text with the speaker's name in bold and the matches marked: text nodes only, never HTML.
+  function marked(text, name, needle) {
+    const frag = document.createDocumentFragment();
     const lower = text.toLowerCase();
-    let at = 0;
-    if (needle) {
-      for (let i = lower.indexOf(needle); i >= 0; i = lower.indexOf(needle, at)) {
-        row.append(text.slice(at, i));
-        const mk = document.createElement('mark');
-        mk.textContent = text.slice(i, i + needle.length);
-        row.append(mk);
-        at = i + needle.length;
-      }
+    const marks = [];
+    if (needle) for (let i = lower.indexOf(needle); i >= 0; i = lower.indexOf(needle, i + needle.length)) marks.push([i, i + needle.length]);
+    const ns = name ? text.indexOf(name) : -1;
+    const ne = ns >= 0 ? ns + name.length : -1;
+    const cuts = new Set([0, text.length]);
+    for (const [a, b] of marks) { cuts.add(a); cuts.add(b); }
+    if (ns >= 0) { cuts.add(ns); cuts.add(ne); }
+    const pts = [...cuts].sort((a, b) => a - b);
+    for (let k = 0; k < pts.length - 1; k += 1) {
+      const a = pts[k], b = pts[k + 1];
+      let node = document.createTextNode(text.slice(a, b));
+      if (marks.some(([x, y]) => a >= x && b <= y)) { const m = make('mark'); m.appendChild(node); node = m; }
+      if (ns >= 0 && a >= ns && b <= ne) { const bb = make('b'); bb.appendChild(node); node = bb; }
+      frag.appendChild(node);
     }
-    row.append(text.slice(at));
-    const box = document.createElement('span');
-    box.className = 'actions';
-    const add = (label, title, fn) => {
-      const b = document.createElement('button');
-      b.textContent = label;
-      b.title = title;
-      b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
+    return frag;
+  }
+
+  function resultRow(r, needle) {
+    const row = make('div', 'result');
+    row.setAttribute('role', 'listitem');
+    const d = new Date(r.ts * 1000);
+    const today = new Date();
+    const sameDay = d.toDateString() === today.toDateString();
+    const t = make('span', 't', sameDay ? formatTime(r.ts, S.settings.timeFormat) : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
+    t.title = d.toLocaleString();
+    const c = make('span', 'c', channelLabel(r.ch));
+    const col = channelColor(r.ch);
+    if (col) c.style.setProperty('--chip', col);
+    const body = make('span');
+    body.appendChild(marked(r.text, r.name, needle));
+    row.append(t, c, body);
+    const box = make('span', 'tools');
+    if (feature('bookmarks')) {
+      const b = toolButton('star', isStarred(r) ? 'Remove from saved' : 'Save message', () => toggleStar(r));
+      if (isStarred(r)) b.setAttribute('aria-pressed', 'true');
       box.appendChild(b);
-    };
-    if (feature('bookmarks')) add(isStarred(r) ? '★' : '☆', 'Save message', () => toggleStar(r));
-    if (feature('copy')) add('⧉', 'Copy', () => copyText(r.text));
+    }
+    if (feature('copy')) box.appendChild(toolButton('copy', 'Copy', () => copyText(r.text)));
     if (box.childElementCount) row.appendChild(box);
     return row;
   }
@@ -1159,8 +1260,6 @@
     searchTimer = setTimeout(() => { S.logFilters.text = el.lSearch.value.trim().toLowerCase(); renderResults(); }, 150);
   });
   el.lSearch.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
-  el.lChannel.addEventListener('change', () => { S.logFilters.ch = el.lChannel.value; renderResults(); });
-  el.lSpeaker.addEventListener('change', () => { S.logFilters.speaker = el.lSpeaker.value; renderResults(); });
   el.lStarred.addEventListener('click', () => {
     S.logFilters.starred = !S.logFilters.starred;
     el.lStarred.setAttribute('aria-pressed', String(S.logFilters.starred));
@@ -1170,171 +1269,487 @@
   $('lCopy').addEventListener('click', () => copyText(exportLines(S.lastResults)));
   $('lSave').addEventListener('click', () => saveText(exportLines(S.lastResults)));
 
-  // Settings panel --------------------------------------------------------------------------------
+  // Settings window ---------------------------------------------------------------------------------
+  //
+  // One section at a time, built from the kit's controls. A change applies at once (the chat
+  // and the live preview update) and is saved a moment later.
 
-  const ctl = (id) => $(id);
+  const SECTIONS = [
+    { id: 'general', label: 'General', icon: 'general' },
+    { id: 'messages', label: 'Messages', icon: 'message' },
+    { id: 'appearance', label: 'Appearance', icon: 'palette' },
+    { id: 'window', label: 'Window & layout', icon: 'layout' },
+    { id: 'log', label: 'Chat log', icon: 'log', when: () => logAllowed() },
+    { id: 'access', label: 'Accessibility', icon: 'access' },
+    { id: 'privacy', label: 'Privacy', icon: 'shield' },
+    { id: 'about', label: 'About', icon: 'info', bottom: true },
+  ];
 
-  function fillSelect(sel, items) {
-    sel.textContent = '';
-    for (const [value, label] of items) {
-      const o = document.createElement('option');
-      o.value = value;
-      o.textContent = label;
-      sel.appendChild(o);
+  function buildNav() {
+    el.sNav.textContent = '';
+    for (const sec of SECTIONS) {
+      if (sec.when && !sec.when()) continue;
+      const b = make('button', sec.bottom ? 'about' : '');
+      b.type = 'button';
+      b.dataset.section = sec.id;
+      b.title = sec.label;
+      b.appendChild(K.icon(sec.icon));
+      b.appendChild(make('span', '', sec.bottom ? `${sec.label} · v${VERSION}` : sec.label));
+      b.addEventListener('click', () => showSection(sec.id));
+      el.sNav.appendChild(b);
     }
   }
 
-  function buildSettingsPanel() {
-    const ui = S.cfg.ui;
-    const s = S.settings;
-    fillSelect(ctl('sTheme'), Object.entries(ui.themes).map(([id, t]) => [id, t.label || id]));
-    fillSelect(ctl('sFont'), ui.fonts.map((f) => [f, f]));
-    ctl('sLogSet').classList.toggle('hidden', !logAllowed());
-    ctl('sOpenLog').classList.toggle('hidden', !feature('search'));
-    ctl('sLogNote').textContent = 'Saved on this computer in vimp-kvp-lcore-rpchat.txt (in your VI:MP mods folder, beside vimp.asi), up to '
-      + `${(ui.localLog && ui.localLog.maxLines) || 5000} lines. ${feature('search') ? 'Search it with /search. ' : ''}`
-      + 'Outside the game, tools/logsearch.lua from this resource can read that file.';
-    ctl('keyNote').textContent = !ui.allowCustomization ? 'The server has fixed the layout, colours and key.'
-      : (!S.canRebind ? 'Change this key in the game key settings.' : 'Reserved keys (F4-F10, Insert, `) cannot be used.');
-    ctl('sKeyChange').disabled = !S.canRebind || !ui.allowCustomization;
+  function showSection(id) {
+    S.section = id;
+    for (const b of el.sNav.children) {
+      if (b.dataset.section === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    }
+    renderSection();
+    el.sMain.scrollTop = 0;
+  }
 
-    const cc = ctl('sChannelColors');
-    cc.textContent = '';
-    const shown = ctl('sShown');
-    shown.textContent = '';
-    const ttsBox = ctl('sTtsChannels');
-    ttsBox.textContent = '';
-    for (const c of [...S.cfg.channels, { id: 'system', label: 'System', color: ui.systemColor, style: 'system' }]) {
-      // Channel colours: name, picker, a sample line in that colour, reset.
-      const name = document.createElement('span');
-      name.textContent = c.label;
-      const input = document.createElement('input');
-      input.type = 'color';
-      input.dataset.ch = c.id;
-      input.setAttribute('aria-label', `${c.label} colour`);
-      const sample = document.createElement('span');
-      sample.className = `sample st-${c.style || 'speech'}`;
-      sample.textContent = c.id === 'system' ? 'A server notice' : `${c.label}: a sample line`;
-      const reset = document.createElement('button');
-      reset.className = 'link';
-      reset.type = 'button';
-      reset.textContent = 'Default';
-      const paint = () => {
-        const col = (s.channelColors[c.id] || c.color || '#ffffff').slice(0, 7);
-        input.value = col;
-        sample.style.color = col;
-        reset.disabled = !s.channelColors[c.id];
-      };
-      paint();
-      input.addEventListener('input', () => { s.channelColors[c.id] = input.value; paint(); changed(true); });
-      reset.addEventListener('click', () => { delete s.channelColors[c.id]; paint(); changed(true); });
-      cc.append(name, input, sample, reset);
+  // Re-draws the open section after a change made elsewhere (a command, the lock button),
+  // unless the player is typing in one of its fields.
+  function refreshSettings() {
+    if (!isOpen(el.settings)) return;
+    if (el.sMain.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    const top = el.sMain.scrollTop;
+    renderSection();
+    el.sMain.scrollTop = top;
+  }
 
-      const sl = document.createElement('label');
-      const sc = document.createElement('input');
-      sc.type = 'checkbox';
-      sc.checked = !s.hiddenChannels[c.id];
-      sc.addEventListener('change', () => {
-        if (sc.checked) delete s.hiddenChannels[c.id]; else s.hiddenChannels[c.id] = true;
-        changed(true);
+  // Builders for the section content.
+  function heading(title, lead) {
+    el.sMain.appendChild(make('h2', '', title));
+    el.sMain.appendChild(make('p', 'lead', lead));
+  }
+  function group(label, parent) {
+    const g = make('div', 's-group');
+    if (label) g.appendChild(make('span', 'k-lbl', label));
+    (parent || el.sMain).appendChild(g);
+    return g;
+  }
+  function row(parent, label, control, opts) {
+    const o = opts || {};
+    const r = make('div', 'k-row');
+    const l = make('span', 'k-row-label');
+    const first = make('span', '', label);
+    if (o.cmd) first.appendChild(make('span', 'k-cmd', o.cmd));
+    l.appendChild(first);
+    if (o.hint) l.appendChild(make('span', 'k-hint', o.hint));
+    r.appendChild(l);
+    if (control) r.appendChild(control.el || control);
+    if (control && control.el && control.el.tagName === 'BUTTON' && !control.el.getAttribute('aria-label')) control.el.setAttribute('aria-label', label);
+    if (control && control.input) control.input.setAttribute('aria-label', label);
+    parent.appendChild(r);
+    return r;
+  }
+  const div = () => el.sMain.appendChild(make('div', 's-div'));
+  const btn = (label, kind, fn) => {
+    const b = make('button', `k-btn${kind ? ` ${kind}` : ''}`, label);
+    b.type = 'button';
+    b.addEventListener('click', fn);
+    return b;
+  };
+  // A toggle bound to one setting.
+  const sw = (key, label, rerenders, after) => K.toggle({
+    value: S.settings[key], label,
+    onChange: (v) => { S.settings[key] = v; changed(rerenders); if (after) after(v); },
+  });
+
+  const customOK = () => S.cfg.ui.allowCustomization;
+  // Appearance and layout change only while the window is unlocked.
+  const styleOK = () => customOK() && !S.settings.locked;
+
+  function lockBanner(what) {
+    if (!customOK()) {
+      el.sMain.appendChild(make('div', 's-banner', `The server has fixed the chat window's ${what}.`));
+      return;
+    }
+    if (!S.settings.locked) return;
+    const b = make('div', 's-banner');
+    b.appendChild(K.icon('lock'));
+    b.appendChild(make('span', '', `The window is locked. Unlock it to change its ${what}.`));
+    b.appendChild(btn('Unlock', 'small', () => setLocked(false, true)));
+    el.sMain.appendChild(b);
+  }
+
+  const SECTION_RENDER = {
+    general() {
+      heading('General', 'The chat key and how times are shown.');
+      const keys = group('Keys');
+      const kbd = make('span', 'k-kbd', S.listeningKey ? 'Press a key…' : S.key);
+      if (S.listeningKey) kbd.classList.add('listening');
+      const keyBox = make('span');
+      keyBox.style.cssText = 'display:flex;align-items:center;gap:8px';
+      const change = btn('Change', 'small', () => {
+        S.listeningKey = true;
+        kbd.textContent = 'Press a key…';
+        kbd.classList.add('listening');
       });
-      sl.append(sc, ' ', c.label);
-      shown.appendChild(sl);
+      change.disabled = !S.canRebind || !customOK();
+      const reset = btn('Default', 'small ghost', () => post('setKey', { reset: true }).then((r) => {
+        if (r && r.ok && r.key) { S.key = r.key; toast(`Chat key: ${r.key}`); }
+        refreshSettings();
+      }));
+      reset.disabled = change.disabled;
+      keyBox.append(kbd, change, reset);
+      row(keys, 'Open chat', keyBox, {
+        hint: !customOK() ? 'The server has fixed the key.'
+          : (!S.canRebind ? 'Change it in the game key settings.' : 'F4–F10, Insert and ` are reserved.'),
+      });
+      row(keys, 'Close after sending', make('span', 'k-meta', S.cfg.ui.closeOnSend !== false ? 'On (server)' : 'Off (server)'),
+        { hint: 'Enter sends and closes. Esc closes.' });
 
-      const tl = document.createElement('label');
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.checked = ttsChannelOn(c.id);
-      cb.addEventListener('change', () => { s.ttsChannels[c.id] = cb.checked; changed(false); });
-      tl.append(cb, ' ', c.label);
-      ttsBox.appendChild(tl);
-    }
-    ctl('ttsNote').textContent = !ui.ttsAllowed ? 'Text-to-speech is turned off on this server.'
-      : hasSpeech ? 'Uses the voices installed in Windows.'
-        : 'No speech engine is available here. A server resource can provide one through the lcore-rpchat:tts event.';
-    ctl('sTts').disabled = !ui.ttsAllowed;
-    fillVoices();
-    syncControls();
+      const times = group('Timestamps');
+      row(times, 'Show timestamps', sw('timestamps', 'Show timestamps', true), { cmd: '/timestamps' });
+      const formats = [['HH:mm', '14:05'], ['HH:mm:ss', '14:05:09'], ['h:mm A', '2:05 PM'], ['h:mm:ss A', '2:05:09 PM']];
+      if (!formats.some(([f]) => f === S.settings.timeFormat)) formats.push([S.settings.timeFormat, S.settings.timeFormat]);
+      const fmt = K.dropdown({ items: formats.map(([v, l]) => ({ value: v, label: l })), value: S.settings.timeFormat, label: 'Time format',
+        onChange: (v) => { S.settings.timeFormat = v; changed(true); } });
+      row(times, 'Time format', fmt);
+    },
+
+    messages() {
+      heading('Messages', 'How each line is laid out in the chat.');
+      const look = group('Layout');
+      row(look, 'Density', K.segmented({
+        items: [{ value: 'comfort', label: 'Comfort' }, { value: 'compact', label: 'Compact' }], value: S.settings.density, width: 170, label: 'Density',
+        onChange: (v) => { S.settings.density = v; changed(true); },
+      }), { hint: 'Compact puts each message on one line.' });
+      row(look, 'Channel labels', sw('channelLabels', 'Channel labels', true), { hint: 'WHISPER, SHOUT, OOC, PM… before a line.' });
+      row(look, 'Speaker name colours', sw('speakerColors', 'Speaker name colours', true));
+      const tint = row(look, 'Colour message text by channel', sw('tintText', 'Colour message text by channel', true), { hint: 'Off: only the label takes the channel colour.' });
+      if (!customOK()) tint.classList.add('s-off');
+
+      const shown = group('Channels shown in the chat window');
+      const box = make('div', 's-checks');
+      shown.appendChild(box);
+      for (const c of allChannels()) {
+        row(box, c.label, K.toggle({
+          value: !S.settings.hiddenChannels[c.id], label: `Show ${c.label}`,
+          onChange: (v) => { if (v) delete S.settings.hiddenChannels[c.id]; else S.settings.hiddenChannels[c.id] = true; changed(true); },
+        }));
+      }
+    },
+
+    appearance() {
+      heading('Appearance', 'How the chat window looks while it is open. Changes show in the preview right away.');
+      lockBanner('look');
+      const s = S.settings;
+      const off = !styleOK();
+      const grid = make('div', 's-grid');
+      el.sMain.appendChild(grid);
+
+      const win = group('Window', grid);
+      const pct = (key, label) => {
+        const f = K.numberField({ value: Math.round(s[key] * 100), min: 0, max: 100, step: 5, unit: '%', label,
+          onInput: (v) => { s[key] = v / 100; changed(false); } });
+        f.disable(off);
+        row(win, label, f);
+      };
+      pct('surfaceAlpha', 'Surface opacity');
+      pct('inputAlpha', 'Input opacity');
+      const fs = K.numberField({ value: s.fontSize, min: 10, max: 24, step: 0.5, decimals: 1, unit: 'px', label: 'Text size',
+        onInput: (v) => { s.fontSize = v; changed(false); } });
+      row(win, 'Text size', fs, { hint: 'Always available' });
+      const fade = K.numberField({ value: s.closeFadeMs, min: 0, max: 2000, step: 50, unit: 'ms', label: 'Fade out on close',
+        onInput: (v) => { s.closeFadeMs = v; changed(false); } });
+      row(win, 'Fade out on close', fade);
+
+      const style = group('Style', grid);
+      const theme = K.dropdown({
+        items: Object.entries(S.cfg.ui.themes).map(([id, t]) => ({ value: id, label: t.label || id })), value: s.theme, label: 'Theme',
+        onChange: (v) => {
+          const t = S.cfg.ui.themes[v];
+          if (!t) return;
+          Object.assign(s, { theme: v, surfaceAlpha: num(t.surfaceAlpha, 0.86), inputAlpha: num(t.inputAlpha, 0.92), shadow: !!t.textOutline });
+          if (isHex(t.accent)) s.accent = t.accent;
+          changed(true);
+          refreshSettings();
+        },
+      });
+      theme.disable(off);
+      row(style, 'Theme', theme);
+      const font = K.dropdown({ items: S.cfg.ui.fonts.map((f) => ({ value: f, label: f })), value: s.font, label: 'Font',
+        onChange: (v) => { s.font = v; changed(false); } });
+      font.disable(off);
+      row(style, 'Font', font);
+      const accents = ACCENTS.map(([hex, label]) => ({ value: hex, label, swatch: hex }));
+      if (!accents.some((a) => a.value.toLowerCase() === s.accent.toLowerCase())) accents.push({ value: s.accent, label: 'Theme accent', swatch: s.accent });
+      const accent = K.dropdown({ items: accents, value: accents.find((a) => a.value.toLowerCase() === s.accent.toLowerCase()).value, label: 'Accent',
+        onChange: (v) => { s.accent = v; changed(false); } });
+      accent.disable(off);
+      row(style, 'Accent', accent);
+      const outline = sw('shadow', 'Text outline', false);
+      outline.disable(off);
+      row(style, 'Text outline', outline, { hint: 'For the Clear theme' });
+
+      div();
+      const colours = group('Channel colours');
+      colours.appendChild(make('p', 'k-note', 'The colour of each channel\'s label, such as SHOUT or PM. With "Colour message text by channel" on, the text takes it too.'));
+      const list = make('div', 's-colors');
+      if (off) list.classList.add('s-off');
+      colours.appendChild(list);
+      for (const c of [...allChannels(), { id: 'system', label: 'System' }]) {
+        const sample = chipNode(c.id === S.cfg.defaultChannel ? c.label : (c.id === 'system' ? 'System' : chipText({ ch: c.id, style: c.style, prefix: c.prefix || '', segs: [], kind: '' }) || c.label), channelColor(c.id));
+        const hexBox = make('label', 'k-field');
+        const hex = make('input');
+        hex.value = (channelColor(c.id) || '#E8EAF0').toUpperCase();
+        hex.maxLength = 7;
+        hex.setAttribute('aria-label', `${c.label} colour (hex)`);
+        hexBox.appendChild(hex);
+        const pick = make('input');
+        pick.type = 'color';
+        pick.value = (channelColor(c.id) || '#e8eaf0').toLowerCase();
+        pick.setAttribute('aria-label', `${c.label} colour`);
+        const reset = make('button', 'k-link', 'Default');
+        reset.type = 'button';
+        reset.disabled = !s.channelColors[c.id];
+        const setCol = (v) => {
+          s.channelColors[c.id] = v;
+          sample.style.setProperty('--chip', v);
+          pick.value = v.toLowerCase();
+          reset.disabled = false;
+          changed(true);
+        };
+        hex.addEventListener('input', () => {
+          const v = hex.value.trim();
+          const ok = isHex(v);
+          hexBox.classList.toggle('invalid', !ok);
+          if (ok) setCol(v);
+        });
+        hex.addEventListener('blur', () => { hex.value = (channelColor(c.id) || '#E8EAF0').toUpperCase(); hexBox.classList.remove('invalid'); });
+        pick.addEventListener('input', () => { setCol(pick.value); hex.value = pick.value.toUpperCase(); });
+        reset.addEventListener('click', () => { delete s.channelColors[c.id]; changed(true); refreshSettings(); });
+        list.append(sample, hexBox, pick, reset);
+      }
+      const actions = make('div', 's-actions');
+      const resetAll = btn('Reset appearance', '', () => {
+        const d = defaults(S.cfg.ui);
+        for (const k of ['theme', 'font', 'accent', 'surfaceAlpha', 'inputAlpha', 'shadow', 'fontSize', 'closeFadeMs']) s[k] = d[k];
+        s.channelColors = {};
+        changed(true);
+        refreshSettings();
+      });
+      resetAll.disabled = off;
+      actions.appendChild(resetAll);
+      el.sMain.appendChild(actions);
+    },
+
+    window() {
+      heading('Window & layout', 'Where the chat window sits and how big it is.');
+      const s = S.settings;
+      const lock = group('Layout');
+      const state = make('span', 'k-meta', s.locked ? 'Locked' : 'Unlocked: drag the top bar, edges and corners');
+      const lockBtn = btn(s.locked ? 'Unlock' : 'Lock', s.locked ? '' : 'primary', () => setLocked(!s.locked, true));
+      lockBtn.disabled = !customOK();
+      const box = make('span');
+      box.style.cssText = 'display:flex;align-items:center;gap:10px';
+      box.append(state, lockBtn);
+      row(lock, 'Window', box, { cmd: '/chatlayout', hint: 'Unlocked, arrows move it and Shift+arrows resize it.' });
+      const off = !styleOK();
+
+      const place = group('Position and size');
+      const grid = make('div', 's-grid');
+      place.appendChild(grid);
+      const field = (key, label, min, max) => {
+        const f = K.numberField({ value: s.window[key], min, max, step: 10, unit: 'px', label,
+          onInput: (v) => { s.window[key] = v; placeWindow(); saveSettings(); } });
+        f.disable(off);
+        row(grid, label, f);
+      };
+      field('x', 'From left', 0, window.innerWidth);
+      field('y', 'From top', 0, window.innerHeight);
+      field('width', 'Width', CHAT_MIN.w, window.innerWidth);
+      field('height', 'Height', CHAT_MIN.h, window.innerHeight);
+
+      const snapping = group('Snapping');
+      const se = sw('snapEdges', 'Snap to screen edges', false);
+      se.disable(!customOK());
+      row(snapping, 'Snap to screen edges', se);
+      const sg = sw('snapGrid', 'Snap to grid', false);
+      sg.disable(!customOK());
+      row(snapping, 'Snap to a grid when let go', sg, { hint: `${S.cfg.ui.snapping.gridPx || 10} px` });
+      const actions = make('div', 's-actions');
+      const reset = btn('Reset position and size', '', () => { s.window = { ...S.cfg.ui.window }; changed(false); refreshSettings(); });
+      reset.disabled = !customOK();
+      actions.appendChild(reset);
+      el.sMain.appendChild(actions);
+    },
+
+    log() {
+      heading('Chat log', 'A record of your chat kept on this computer, for searching and saving later.');
+      const g = group('');
+      row(g, 'Keep a chat log on this computer', sw('localLog', 'Keep a chat log on this computer', false, (v) => {
+        S.settings.localLog = v && logAllowed();
+        if (!S.settings.localLog) S.pendingLog = [];
+        toast(S.settings.localLog ? 'Chat log on: new messages are saved on this computer.' : 'Chat log off. Lines already saved stay until you delete them.', 'info');
+      }));
+      g.appendChild(make('p', 'k-note',
+        `Saved in vimp-kvp-lcore-rpchat.txt in your VI:MP mods folder (beside vimp.asi), up to ${(S.cfg.ui.localLog && S.cfg.ui.localLog.maxLines) || 5000} lines; the oldest go first. `
+        + 'New lines are written about every five seconds. tools/logsearch.lua from this resource reads the file outside the game.'));
+      const actions = make('div', 's-actions');
+      if (feature('search')) actions.appendChild(btn('Search chat log', '', () => openLog('')));
+      actions.appendChild(btn('Delete my chat log', 'danger', () => K.dialog({
+        title: 'Delete your chat log?',
+        text: 'Every line kept on this computer will be removed. This can\'t be undone.',
+        actions: [{ label: 'Cancel', focus: true }, { label: 'Delete log', kind: 'danger solid', onClick: () => {
+          S.pendingLog = [];
+          post('clearLog', {});
+          toast('Your chat log on this computer was deleted.');
+        } }],
+      })));
+      el.sMain.appendChild(actions);
+    },
+
+    access() {
+      heading('Accessibility', 'Reading and hearing the chat.');
+      const s = S.settings;
+      const g = group('Reading');
+      row(g, 'Text size', K.numberField({ value: s.fontSize, min: 10, max: 24, step: 0.5, decimals: 1, unit: 'px', label: 'Text size',
+        onInput: (v) => { s.fontSize = v; changed(false); } }));
+      row(g, 'High contrast', sw('contrast', 'High contrast', true), { hint: 'Solid black, white text, yellow names.' });
+
+      const t = group('Read messages aloud');
+      const tts = sw('tts', 'Read messages aloud', false, (v) => {
+        if (!v && hasSpeech) window.speechSynthesis.cancel();
+        refreshSettings();
+      });
+      tts.disable(!S.cfg.ui.ttsAllowed);
+      row(t, 'Read messages aloud', tts, {
+        hint: !S.cfg.ui.ttsAllowed ? 'Turned off on this server.'
+          : hasSpeech ? 'Uses the voices installed in Windows.'
+            : 'No speech engine here; a server resource can provide one (lcore-rpchat:tts).',
+      });
+      if (!s.tts) return;
+      row(t, 'Speed', K.numberField({ value: s.ttsRate, min: 0.5, max: 2, step: 0.1, decimals: 1, unit: '×', label: 'Speed',
+        onInput: (v) => { s.ttsRate = v; changed(false); } }));
+      if (hasSpeech) {
+        const voices = window.speechSynthesis.getVoices();
+        row(t, 'Voice', K.dropdown({
+          items: [{ value: '', label: 'Default' }, ...voices.map((v) => ({ value: v.name, label: v.name, hint: v.lang }))],
+          value: s.ttsVoice, label: 'Voice', width: 220, onChange: (v) => { s.ttsVoice = v; changed(false); },
+        }));
+      }
+      const which = group('Channels read aloud');
+      const box = make('div', 's-checks');
+      which.appendChild(box);
+      for (const c of [...allChannels(), { id: 'system', label: 'System' }]) {
+        row(box, c.label, K.toggle({ value: ttsChannelOn(c.id), label: `Read ${c.label} aloud`,
+          onChange: (v) => { s.ttsChannels[c.id] = v; changed(false); } }));
+      }
+    },
+
+    privacy() {
+      heading('Privacy', 'What other players see of you.');
+      const g = group('');
+      const share = sw('shareTyping', 'Show when I am typing', false, (v) => { if (!v) setTyping(false); });
+      share.disable(!S.cfg.typingEnabled);
+      row(g, 'Show nearby players when I am typing', share, { hint: S.cfg.typingEnabled ? '' : 'Turned off on this server.' });
+    },
+
+    about() {
+      heading('LCore RPChat', `Version ${VERSION}`);
+      const g = group('');
+      g.appendChild(make('p', 'k-note', 'Roleplay text chat for VI:MP. Type /chathelp for every command you can use, or /search to look through your chat.'));
+      const actions = make('div', 's-actions');
+      actions.appendChild(btn('Show commands', '', () => { post('send', { text: '/chathelp', channel: S.channel }); }));
+      if (feature('search')) actions.appendChild(btn('Search chat log', '', () => openLog('')));
+      el.sMain.appendChild(actions);
+    },
+  };
+
+  function allChannels() { return S.cfg.channels.filter((c) => c.id !== 'system'); }
+
+  function renderSection() {
+    K.closeMenu();
+    el.sMain.textContent = '';
+    const fn = SECTION_RENDER[S.section] || SECTION_RENDER.general;
+    fn();
+    el.sPreview.classList.toggle('hidden', S.section !== 'appearance' && S.section !== 'messages' && S.section !== 'general');
+    renderPreview();
   }
 
-  function fillVoices() {
-    if (!hasSpeech) return;
-    const sel = ctl('sTtsVoice');
-    const voices = window.speechSynthesis.getVoices();
-    fillSelect(sel, [['', 'Default'], ...voices.map((v) => [v.name, `${v.name} (${v.lang})`])]);
-    sel.value = S.settings.ttsVoice;
+  // Live preview: the newest messages (or samples) drawn with the current settings, over a
+  // hole in the settings window so the game shows behind it as it does behind the chat.
+  function renderPreview() {
+    if (el.sPreview.classList.contains('hidden')) return;
+    const box = el.previewChat;
+    box.textContent = '';
+    const head = make('div', 'p-head');
+    head.append(make('span', 'chan-dot'), document.createTextNode(channelLabel(S.channel || S.cfg.defaultChannel)));
+    const log = make('div', 'p-log');
+    let list = S.messages.filter((m) => visible(m)).slice(-3);
+    if (!list.length) list = sampleMessages();
+    for (const m of list) log.appendChild(renderRow(m, false));
+    box.append(head, log, make('div', 'p-input', 'Type a message…'));
   }
-  if (hasSpeech) window.speechSynthesis.onvoiceschanged = () => { if (S.settings) fillVoices(); };
 
-  function syncControls() {
-    const s = S.settings;
-    ctl('sTheme').value = s.theme;
-    ctl('sFont').value = s.font;
-    ctl('sBg').value = s.bg; ctl('sBgAlpha').value = s.bgAlpha;
-    ctl('sText').value = s.text; ctl('sAccent').value = s.accent;
-    ctl('sInputBg').value = s.inputBg; ctl('sInputAlpha').value = s.inputAlpha;
-    ctl('sSpeakerColors').checked = s.speakerColors;
-    ctl('sShadow').checked = s.shadow;
-    ctl('sLocalLog').checked = s.localLog;
-    ctl('sLockState').textContent = s.locked ? '🔒 The window is locked.' : '🔓 The window is unlocked: drag its top bar to move it.';
-    ctl('sLockToggle').textContent = s.locked ? 'Unlock' : 'Lock';
-    ctl('sLockToggle').disabled = !S.cfg.ui.allowCustomization;
-    for (const fs of document.querySelectorAll('fieldset[data-custom]')) fs.disabled = !S.cfg.ui.allowCustomization || s.locked;
-    ctl('sTimestamps').checked = s.timestamps;
-    ctl('sTimeFormat').value = s.timeFormat;
-    if (ctl('sTimeFormat').value !== s.timeFormat) {
-      fillSelect(ctl('sTimeFormat'), [...[...ctl('sTimeFormat').options].map((o) => [o.value, o.textContent]), [s.timeFormat, s.timeFormat]]);
-      ctl('sTimeFormat').value = s.timeFormat;
-    }
-    ctl('sLifetime').value = s.lifetime;
-    ctl('sScale').value = s.fontScale;
-    ctl('sScaleOut').textContent = `${Math.round(s.fontScale * 100)}%`;
-    ctl('sContrast').checked = s.contrast;
-    ctl('sTts').checked = s.tts;
-    ctl('sTtsRate').value = s.ttsRate;
-    ctl('ttsOptions').classList.toggle('hidden', !s.tts);
-    ctl('sShareTyping').checked = s.shareTyping;
-    ctl('sSnapEdges').checked = s.snapEdges;
-    ctl('sSnapGrid').checked = s.snapGrid;
-    ctl('sKey').textContent = S.key;
+  function sampleMessages() {
+    const now = Math.floor(Date.now() / 1000);
+    const local = S.cfg.defaultChannel;
+    return [
+      normalise({ ch: local, style: 'speech', sid: 1, name: 'Marcus Hale', ts: now - 90,
+        segs: [{ t: 'name', v: 'Marcus Hale' }, { t: 'fmt', v: ' says: ' }, { t: 'text', v: 'Anyone around the dealership?' }] }),
+      normalise({ ch: local, style: 'speech', sid: 2, name: 'Dana Ruiz', ts: now - 60,
+        segs: [{ t: 'name', v: 'Dana Ruiz' }, { t: 'fmt', v: ' says: ' }, { t: 'text', v: 'Pulling into the lot now.' }] }),
+      normalise({ ch: 'me', style: 'action', sid: 1, name: 'Marcus Hale', ts: now - 30,
+        segs: [{ t: 'fmt', v: '* ' }, { t: 'name', v: 'Marcus Hale' }, { t: 'fmt', v: ' ' }, { t: 'text', v: 'waves.' }] }),
+    ];
   }
 
   function openSettings() {
     closeLog();
     closeHelp();
-    el.settings.classList.remove('hidden');
-    syncControls();
+    buildNav();
+    showFloating(el.settings, 'settingsWindow');
+    showSection(S.section);
+    // Focus stays in the page (for Esc) without drawing a ring on a nav button.
+    el.sMain.tabIndex = -1;
+    el.sMain.focus({ preventScroll: true });
   }
 
-  // keepSettings: unlocking from inside settings keeps the panel open.
+  function closeSettings() {
+    if (!isOpen(el.settings)) return;
+    K.closeMenu();
+    S.listeningKey = false;
+    el.settings.classList.add('hidden');
+    if (S.open) (S.settings.locked ? el.input : el.chat).focus();
+  }
+
+  $('settingsClose').addEventListener('click', closeSettings);
+
+  // keepSettings: locking or unlocking from inside settings keeps the panel open.
   function setLocked(on, keepSettings) {
-    if (!S.cfg.ui.allowCustomization) { toast('The server has fixed the chat window layout.'); return; }
+    if (!customOK()) { toast('The server has fixed the chat window layout.', 'warn'); return; }
     S.settings.locked = !!on;
     changed(false);
     if (!on && !keepSettings) {
-      el.settings.classList.add('hidden');
+      closeSettings();
       // Keyboard layout mode: the window takes the keys, so no mouse is needed.
       el.input.blur();
       el.chat.focus();
     }
-    if (on && S.open) el.input.focus();
-    toast(on ? 'Chat window locked.' : 'Unlocked: arrows move, Shift+arrows resize, Enter locks. Or drag the bar and corners.');
+    if (on && S.open && !isOpen(el.settings)) el.input.focus();
+    refreshSettings();
+    toast(on ? 'Chat window locked.' : 'Unlocked: drag the top bar, edges and corners. Arrows move, Shift+arrows resize, Enter locks.', 'info');
   }
 
   // Moving and resizing from the keyboard while unlocked. Arrows move, Shift+arrows resize,
   // Ctrl makes the step one pixel, Enter locks, Tab or a click on the input goes back to typing.
   function layoutKey(e) {
-    if (S.settings.locked || !S.open || S.listeningKey) return false;
+    if (!S.settings || S.settings.locked || !S.open || S.listeningKey) return false;
     const a = document.activeElement;
     if (a && a !== document.body && a !== el.chat) return false;
-    if (!el.settings.classList.contains('hidden') || !el.helpwin.classList.contains('hidden')
-      || !el.logwin.classList.contains('hidden')) return false;
+    if (isOpen(el.settings) || isOpen(el.helpwin) || isOpen(el.logwin)) return false;
     const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     if (e.key === 'Enter') { setLocked(true); return true; }
     if (e.key === 'Tab') { el.input.focus(); return true; }
     const d = dirs[e.key];
     if (!d) return false;
-    const step = e.ctrlKey ? 1 : (S.settings.snapGrid ? (S.cfg.ui.snapping.gridPx || 10) : 10);
+    const step = e.ctrlKey ? 1 : (S.cfg.ui.snapping.gridPx || 10);
     const w = S.settings.window;
     if (e.shiftKey) { w.width += d[0] * step; w.height += d[1] * step; } else { w.x += d[0] * step; w.y += d[1] * step; }
     placeWindow();
@@ -1344,106 +1759,25 @@
 
   function changed(needsRerender) {
     applySettings();
-    syncControls();
     saveSettings();
-    if (needsRerender) rerender();
+    if (needsRerender) rerender(); else renderPreview();
   }
 
-  const bind = (id, ev, fn) => ctl(id).addEventListener(ev, fn);
-  bind('sTheme', 'change', () => {
-    const t = S.cfg.ui.themes[ctl('sTheme').value];
-    if (!t) return;
-    Object.assign(S.settings, {
-      theme: ctl('sTheme').value, bg: t.background, bgAlpha: t.backgroundAlpha, text: t.text,
-      accent: t.accent, inputBg: t.inputBackground, inputAlpha: t.inputAlpha,
-    });
-    changed(true);
-  });
-  bind('sFont', 'change', () => { S.settings.font = ctl('sFont').value; changed(false); });
-  bind('sBg', 'input', () => { S.settings.bg = ctl('sBg').value; changed(false); });
-  bind('sBgAlpha', 'input', () => { S.settings.bgAlpha = Number(ctl('sBgAlpha').value); changed(false); });
-  bind('sText', 'input', () => { S.settings.text = ctl('sText').value; changed(false); });
-  bind('sAccent', 'input', () => { S.settings.accent = ctl('sAccent').value; changed(false); });
-  bind('sInputBg', 'input', () => { S.settings.inputBg = ctl('sInputBg').value; changed(false); });
-  bind('sInputAlpha', 'input', () => { S.settings.inputAlpha = Number(ctl('sInputAlpha').value); changed(false); });
-  bind('sShadow', 'change', () => { S.settings.shadow = ctl('sShadow').checked; changed(false); });
-  bind('sSpeakerColors', 'change', () => { S.settings.speakerColors = ctl('sSpeakerColors').checked; changed(true); });
-  bind('sResetColors', 'click', () => { S.settings.channelColors = {}; buildSettingsPanel(); changed(true); });
-  bind('sTimestamps', 'change', () => { S.settings.timestamps = ctl('sTimestamps').checked; changed(true); });
-  bind('sTimeFormat', 'change', () => { S.settings.timeFormat = ctl('sTimeFormat').value; changed(true); });
-  bind('sLifetime', 'change', () => {
-    S.settings.lifetime = Math.min(600, Math.max(0, Math.floor(Number(ctl('sLifetime').value) || 0)));
-    changed(false);
-  });
-  bind('sScale', 'input', () => { S.settings.fontScale = Number(ctl('sScale').value); changed(false); });
-  bind('sContrast', 'change', () => { S.settings.contrast = ctl('sContrast').checked; changed(true); });
-  bind('sTts', 'change', () => {
-    S.settings.tts = ctl('sTts').checked;
-    if (!S.settings.tts && hasSpeech) window.speechSynthesis.cancel();
-    changed(false);
-  });
-  bind('sTtsRate', 'input', () => { S.settings.ttsRate = Number(ctl('sTtsRate').value); changed(false); });
-  bind('sTtsVoice', 'change', () => { S.settings.ttsVoice = ctl('sTtsVoice').value; changed(false); });
-  bind('sShareTyping', 'change', () => {
-    S.settings.shareTyping = ctl('sShareTyping').checked;
-    if (!S.settings.shareTyping) setTyping(false);
-    changed(false);
-  });
-  bind('sSnapEdges', 'change', () => { S.settings.snapEdges = ctl('sSnapEdges').checked; changed(false); });
-  bind('sSnapGrid', 'change', () => { S.settings.snapGrid = ctl('sSnapGrid').checked; changed(false); });
-  bind('sResetLayout', 'click', () => { S.settings.window = { ...S.cfg.ui.window }; changed(false); });
-  bind('sLocalLog', 'change', () => {
-    S.settings.localLog = ctl('sLocalLog').checked && logAllowed();
-    if (!S.settings.localLog) S.pendingLog = [];
-    changed(false);
-    toast(S.settings.localLog ? 'Chat log on: new messages are saved on this computer.' : 'Chat log off. Lines already saved stay until you delete them.');
-  });
-  bind('sOpenLog', 'click', () => openLog(''));
-  bind('sClearLog', 'click', () => {
-    if (ctl('sClearLog').dataset.confirm !== '1') {
-      ctl('sClearLog').dataset.confirm = '1';
-      ctl('sClearLog').textContent = 'Click again to delete';
-      setTimeout(() => { ctl('sClearLog').dataset.confirm = ''; ctl('sClearLog').textContent = 'Delete my chat log'; }, 4000);
-      return;
-    }
-    ctl('sClearLog').dataset.confirm = '';
-    ctl('sClearLog').textContent = 'Delete my chat log';
-    S.pendingLog = [];
-    post('clearLog', {});
-    toast('Your chat log on this computer was deleted.');
-  });
-  bind('sLockToggle', 'click', () => setLocked(!S.settings.locked, true));
-  for (const b of document.querySelectorAll('legend .unlock')) b.addEventListener('click', () => setLocked(false, true));
-  bind('btnSettings', 'click', () => {
-    if (el.settings.classList.contains('hidden')) openSettings(); else el.settings.classList.add('hidden');
-  });
-  bind('settingsClose', 'click', () => el.settings.classList.add('hidden'));
-
   // Key picker: the next key pressed becomes the chat key (validated again in Lua).
-  bind('sKeyChange', 'click', () => {
-    S.listeningKey = true;
-    ctl('sKey').textContent = 'Press a key…';
-    ctl('sKey').classList.add('listening');
-  });
-  bind('sKeyReset', 'click', () => {
-    post('setKey', { reset: true }).then((r) => {
-      if (r && r.ok && r.key) { S.key = r.key; toast(`Chat key: ${r.key}`); }
-      syncControls();
-    });
-  });
   window.addEventListener('keydown', (e) => {
     if (!S.listeningKey) return;
     e.preventDefault();
     e.stopPropagation();
     S.listeningKey = false;
-    ctl('sKey').classList.remove('listening');
-    if (e.key === 'Escape') { syncControls(); return; }
+    if (e.key === 'Escape') { refreshSettings(); return; }
     post('setKey', { code: e.keyCode }).then((r) => {
       if (r && r.ok && r.key) { S.key = r.key; toast(`Chat key: ${r.key}`); }
-      else toast((r && r.message) || 'That key cannot be used.');
-      syncControls();
+      else toast((r && r.message) || 'That key cannot be used.', 'warn');
+      refreshSettings();
     });
   }, true);
+
+  if (hasSpeech) window.speechSynthesis.onvoiceschanged = () => { if (S.settings && S.section === 'access') refreshSettings(); };
 
   // Local log saving (batched) ---------------------------------------------------------------------
 
@@ -1461,8 +1795,11 @@
     if (first) S.bookmarks = loadBookmarks(p.bookmarks);
     applySettings();
     buildChannels();
-    buildSettingsPanel();
+    if (!logAllowed() && S.section === 'log') S.section = 'general';
+    $('btnSearch').classList.toggle('hidden', !feature('search'));
+    $('btnLayout').classList.toggle('hidden', !customOK());
     rerender();
+    if (isOpen(el.settings)) { buildNav(); showSection(S.section); }
   }
 
   window.addEventListener('message', (event) => {
@@ -1474,14 +1811,7 @@
       case 'msg': if (S.cfg) addMessage(p, false); break;
       case 'open': if (S.cfg) openChat(); break;
       case 'close':
-        if (S.open) {
-          S.open = false;
-          el.settings.classList.add('hidden');
-          closeLog();
-          closeHelp();
-          el.chat.classList.add('idle');
-          setTyping(false);
-        }
+        if (S.open) { S.open = false; hideAll(); }
         break;
       case 'presence': onPresence(p); break;
       case 'help': if (S.cfg) openHelp(p.entries); break;
@@ -1498,54 +1828,60 @@
   // Demo data for styling in a normal browser ----------------------------------------------------------
 
   if (!IN_GAME) {
+    document.body.style.background = 'radial-gradient(ellipse at 70% 20%, #3a4a66 0%, #1b2231 45%, #0c0f15 100%)';
     const ch = (id, label, style, color, extra) => Object.assign({ id, label, style, color, prefix: '', selectable: false, tts: false }, extra || {});
     const demo = {
       you: 2, defaultChannel: 'local', maxLength: 300, typingEnabled: true, afkEnabled: true,
       channels: [
-        ch('local', 'Local', 'speech', '#E8E8E8', { selectable: true, tts: true }),
-        ch('whisper', 'Whisper', 'whisper', '#B9B9C8', { selectable: true }),
-        ch('shout', 'Shout', 'shout', '#FFFFFF', { selectable: true }),
-        ch('ooc', 'OOC', 'ooc', '#8FB8DE', { selectable: true, prefix: '[OOC]' }),
-        ch('radio', 'Radio', 'radio', '#7FD4A8', { selectable: true }),
-        ch('me', '/me', 'action', '#C2A2F2'),
-        ch('private', 'Private', 'private', '#F5A3E1', { prefix: '[PM]' }),
+        ch('local', 'Local', 'speech', '#E8EAF0', { selectable: true, tts: true }),
+        ch('whisper', 'Whisper', 'whisper', '#AEB5C1', { selectable: true }),
+        ch('shout', 'Shout', 'shout', '#D9BC93', { selectable: true }),
+        ch('ooc', 'OOC', 'ooc', '#AEB5C1', { selectable: true, prefix: '[OOC]' }),
+        ch('radio', 'Radio', 'radio', '#9CC3B4', { selectable: true }),
+        ch('me', '/me', 'action', '#C9CED8'),
+        ch('private', 'Private', 'private', '#8BAEDC', { prefix: '[PM]' }),
       ],
       ui: {
-        openKey: 'T', allowCustomization: true, timestamps: { enabled: false, format: 'HH:mm' },
-        messageLifetimeSec: 15, fadeSec: 2, maxScrollback: 600, localLog: { allowed: true, defaultOn: false, maxLines: 5000 },
-        startLocked: true,
+        openKey: 'T', allowCustomization: true, timestamps: { enabled: true, format: 'HH:mm' },
+        closeFadeMs: 300, maxScrollback: 600, localLog: { allowed: true, defaultOn: false, maxLines: 5000 },
+        startLocked: true, closeOnSend: true, density: 'comfort', fontSize: 13.5,
         features: { replies: true, threads: true, bookmarks: true, copy: true, search: true },
         helpWindow: { width: 520, height: 440 },
-        maxQueued: 10, snapping: { edgePx: 18, gridPx: 10 }, defaultTheme: 'clear',
-        fonts: ['Segoe UI', 'Arial', 'Verdana', 'Consolas'],
+        maxQueued: 10, snapping: { edgePx: 18, gridPx: 10 }, defaultTheme: 'graphite',
+        fonts: ['Inter', 'Segoe UI', 'Arial', 'Verdana', 'Consolas'],
         themes: {
-          midnight: { label: 'Midnight', background: '#0E1016', backgroundAlpha: 0.62, text: '#E8E8EC', accent: '#7C9CFF', inputBackground: '#161A22', inputAlpha: 0.9 },
-          clear: { label: 'Clear', background: '#000000', backgroundAlpha: 0, text: '#FFFFFF', accent: '#FFFFFF', inputBackground: '#000000', inputAlpha: 0.35 },
-          paper: { label: 'Paper', background: '#F4F1EA', backgroundAlpha: 0.88, text: '#1E1E1E', accent: '#9B4D2E', inputBackground: '#FFFFFF', inputAlpha: 0.95 },
+          graphite: { label: 'Graphite', surface: '#171A20', surfaceAlpha: 0.86, elevated: '#222731', inputAlpha: 0.92, text: '#E8EAF0', muted: '#929AA8', accent: '#8BAEDC', textOutline: false },
+          solid: { label: 'Graphite solid', surface: '#14171C', surfaceAlpha: 0.97, elevated: '#222731', inputAlpha: 1, text: '#E8EAF0', muted: '#929AA8', accent: '#8BAEDC', textOutline: false },
+          clear: { label: 'Clear', surface: '#101216', surfaceAlpha: 0, elevated: '#101216', inputAlpha: 0.55, text: '#F2F4F8', muted: '#B4BAC6', accent: '#8BAEDC', textOutline: true },
         },
-        font: 'Segoe UI', fontScale: 1, window: { x: 24, y: 260, width: 560, height: 320 },
-        ttsAllowed: true, systemColor: '#F2C46B', errorColor: '#FF7B7B',
+        font: 'Inter', window: { x: 28, y: 340, width: 480, height: 430 },
+        ttsAllowed: true, systemColor: '#C6A477', errorColor: '#C98282',
       },
     };
     init({ config: demo, settings: {}, history: [], bookmarks: [], key: 'T', canRebind: true });
     const now = Math.floor(Date.now() / 1000);
     const msgs = [
-      { id: 1, ch: 'local', style: 'speech', color: '#E8E8E8', sid: 1, name: 'John Smith', thread: 1, ts: now - 60,
-        segs: [{ t: 'name', v: 'John Smith' }, { t: 'fmt', v: ' says: ' }, { t: 'text', v: 'Nice evening for it.' }] },
-      { id: 2, ch: 'me', style: 'action', color: '#C2A2F2', sid: 3, name: 'Ana Ruiz', thread: 2, ts: now - 50,
-        segs: [{ t: 'fmt', v: '* ' }, { t: 'name', v: 'Ana Ruiz' }, { t: 'fmt', v: ' ' }, { t: 'text', v: 'leans on the railing.' }] },
-      { id: 3, ch: 'local', style: 'speech', color: '#E8E8E8', sid: 3, name: 'Ana Ruiz', thread: 1, ts: now - 40,
-        to: { id: 2, name: 'Lucia Vega' }, reply: { id: 1, name: 'John Smith', excerpt: 'Nice evening for it.' },
-        segs: [{ t: 'name', v: 'Ana Ruiz' }, { t: 'fmt', v: ' says (to ' }, { t: 'target', v: 'Lucia Vega' }, { t: 'fmt', v: '): ' }, { t: 'text', v: 'Did you hear that?' }] },
-      { id: 4, ch: 'shout', style: 'shout', color: '#FFFFFF', sid: 1, name: 'John Smith', thread: 4, ts: now - 30,
-        segs: [{ t: 'name', v: 'John Smith' }, { t: 'fmt', v: ' shouts: ' }, { t: 'text', v: 'Over here!' }] },
-      { id: 5, ch: 'ooc', style: 'ooc', color: '#8FB8DE', prefix: '[OOC]', sid: 3, name: 'AnaPlayer', thread: 5, ts: now - 20,
-        segs: [{ t: 'fmt', v: '(( ' }, { t: 'name', v: 'AnaPlayer' }, { t: 'fmt', v: ' [' }, { t: 'meta', v: '3' }, { t: 'fmt', v: ']: ' }, { t: 'text', v: 'brb 2 min' }, { t: 'fmt', v: ' ))' }] },
-      { id: 0, ch: 'system', style: 'system', color: '#F2C46B', ts: now - 10, segs: [{ t: 'text', v: 'Radio tuned to 101.1 MHz.' }] },
+      { id: 1, ch: 'local', style: 'speech', sid: 1, name: 'Marcus Hale', thread: 1, ts: now - 160,
+        segs: [{ t: 'name', v: 'Marcus Hale' }, { t: 'fmt', v: ' says: ' }, { t: 'text', v: 'Anyone around the dealership?' }] },
+      { id: 2, ch: 'local', style: 'speech', sid: 3, name: 'Dana Ruiz', thread: 1, ts: now - 140,
+        reply: { id: 1, name: 'Marcus Hale', excerpt: 'Anyone around the dealership?' },
+        segs: [{ t: 'name', v: 'Dana Ruiz' }, { t: 'fmt', v: ' says: ' }, { t: 'text', v: 'Yeah, just pulling into the lot now.' }] },
+      { id: 3, ch: 'me', style: 'action', sid: 1, name: 'Marcus Hale', thread: 3, ts: now - 120,
+        segs: [{ t: 'fmt', v: '* ' }, { t: 'name', v: 'Marcus Hale' }, { t: 'fmt', v: ' ' }, { t: 'text', v: 'waves toward the blue coupe.' }] },
+      { id: 4, ch: 'whisper', style: 'whisper', sid: 3, name: 'Dana Ruiz', thread: 4, ts: now - 100,
+        segs: [{ t: 'name', v: 'Dana Ruiz' }, { t: 'fmt', v: ' whispers: ' }, { t: 'text', v: 'Don\'t look now, he\'s back.' }] },
+      { id: 5, ch: 'shout', style: 'shout', sid: 4, name: 'Theo Brandt', thread: 5, ts: now - 80,
+        segs: [{ t: 'name', v: 'Theo Brandt' }, { t: 'fmt', v: ' shouts: ' }, { t: 'text', v: 'Hey! Get away from my car!' }] },
+      { id: 6, ch: 'ooc', style: 'ooc', prefix: '[OOC]', sid: 5, name: 'Jules', thread: 6, ts: now - 60,
+        segs: [{ t: 'fmt', v: '(( ' }, { t: 'name', v: 'Jules' }, { t: 'fmt', v: ' [' }, { t: 'meta', v: '14' }, { t: 'fmt', v: ']: ' }, { t: 'text', v: 'brb 2 min, grabbing a drink' }, { t: 'fmt', v: ' ))' }] },
+      { id: 7, ch: 'radio', style: 'radio', sid: 6, name: 'Unit 12', thread: 7, ts: now - 45,
+        segs: [{ t: 'fmt', v: '[' }, { t: 'meta', v: '142.5' }, { t: 'fmt', v: ' MHz] ' }, { t: 'name', v: 'Unit 12' }, { t: 'fmt', v: ': ' }, { t: 'text', v: 'Copy, two minutes out.' }] },
+      { id: 8, ch: 'private', style: 'private', prefix: '[PM]', sid: 4, name: 'Theo Brandt', thread: 8, ts: now - 30, to: { id: 2, name: 'You' },
+        segs: [{ t: 'name', v: 'Theo Brandt' }, { t: 'fmt', v: ' [' }, { t: 'meta', v: '4' }, { t: 'fmt', v: ']: ' }, { t: 'text', v: 'You still owe me for the repairs.' }] },
+      { id: 0, ch: 'system', style: 'system', ts: now - 10, segs: [{ t: 'text', v: 'Radio tuned to 142.5 MHz.' }] },
     ];
     for (const m of msgs) addMessage(m, false);
-    onPresence({ type: 'typing', sid: 1, name: 'John Smith', on: true });
-    onPresence({ type: 'afk', list: [{ sid: 4, name: 'Marco Diaz' }] });
+    onPresence({ type: 'typing', sid: 3, name: 'Dana Ruiz', on: true });
     openChat();
   }
 })();
