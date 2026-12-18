@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>LCore RPChat</title>
+  <link rel="stylesheet" href="kit/kit.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Chat window. Closed: fully transparent and takes no mouse input (messages still arrive
+       and are kept). Open: the window. Unlocked (/chatlayout): a frame to move and resize. -->
+  <section id="chat" class="k-win chat closed locked" aria-label="Chat" tabindex="-1">
+    <header id="chatHead" class="k-head chat-head">
+      <span class="view-normal head-title">
+        <span class="chan-dot" aria-hidden="true"></span>
+        <span class="k-lbl chan-name" id="headChannel">Local</span>
+        <span class="k-meta" id="headMeta"></span>
+      </span>
+      <span class="view-normal tab-strip k-scroll" id="tabStrip" role="tablist" aria-label="Chat tabs"></span>
+      <span class="view-layout head-title">
+        <span data-icon="move" class="layout-icon"></span>
+        <span>Drag to move</span>
+      </span>
+      <span class="k-spacer"></span>
+      <span class="k-meta view-layout size-out" id="sizeOut"></span>
+      <button class="k-btn small primary view-layout" id="btnLock" type="button">Lock</button>
+      <span class="view-normal head-tools">
+        <button class="k-ib" id="btnSearch" type="button" aria-label="Search chat log" title="Search chat log (/search)" data-icon="search"></button>
+        <button class="k-ib" id="btnLayout" type="button" aria-label="Move and resize the window" title="Move and resize (/chatlayout)" data-icon="unlock"></button>
+        <button class="k-ib" id="btnSettings" type="button" aria-label="Chat settings" title="Chat settings (/chatsettings)" data-icon="sliders"></button>
+        <button class="k-ib" id="btnClose" type="button" aria-label="Close chat" title="Close (Esc)" data-icon="x"></button>
+      </span>
+    </header>
+
+    <div class="log-wrap">
+      <div id="log" class="log k-scroll" role="log" aria-live="polite"></div>
+      <div class="layout-help">Drag any edge or corner to resize<br>Arrows move · Shift+arrows resize · Enter locks</div>
+      <button id="newPill" class="pill hidden" type="button"></button>
+    </div>
+
+    <div id="threadBar" class="note-bar hidden">
+      <span data-icon="thread"></span>
+      <span id="threadText" class="note-text"></span>
+      <button class="k-link" id="threadClose" type="button">Show all</button>
+    </div>
+    <div id="presence" class="presence hidden" aria-live="polite"></div>
+    <div id="replyBar" class="note-bar hidden">
+      <span data-icon="reply"></span>
+      <span class="note-text">Replying to <b id="replyName"></b><span id="replyText" class="reply-excerpt"></span></span>
+      <button class="k-link" id="replyClose" type="button">Cancel</button>
+    </div>
+    <ol id="queue" class="queue hidden" aria-label="Speech queue"></ol>
+
+    <div class="composer">
+      <div class="compose-field">
+        <span id="channelSlot" class="channel-slot"></span>
+        <input id="input" type="text" autocomplete="off" spellcheck="true" maxlength="4096"
+               placeholder="Type a message… (/ for commands)" aria-label="Message">
+        <span class="counter" id="counter"></span>
+      </div>
+      <button class="send" id="btnSend" type="button" aria-label="Send" title="Send (Enter)" data-icon="send"></button>
+    </div>
+  </section>
+
+  <!-- Chat log and search: /search [text] -->
+  <section id="logwin" class="k-win k-tool k-resizable hidden" aria-label="Chat log">
+    <header class="k-head k-grab">
+      <span data-icon="search" class="head-icon"></span>
+      <span class="k-title">Chat log</span>
+      <span class="k-meta">/search</span>
+      <span class="k-spacer"></span>
+      <button class="k-ib" id="logClose" type="button" aria-label="Close chat log" title="Close (Esc)" data-icon="x"></button>
+    </header>
+    <div class="tool-bar">
+      <label class="k-field grow">
+        <span data-icon="search"></span>
+        <input id="lSearch" type="search" placeholder="Search messages" maxlength="80" aria-label="Search messages">
+      </label>
+      <span id="lChannelSlot"></span>
+      <span id="lSpeakerSlot"></span>
+      <button class="k-ib k-boxed" id="lStarred" type="button" aria-label="Saved messages only" title="Saved messages only" aria-pressed="false" data-icon="star"></button>
+    </div>
+    <p class="k-note tool-note" id="lSource"></p>
+    <div id="lResults" class="results k-scroll" role="list"></div>
+    <footer class="k-foot">
+      <span class="k-meta" id="lCount"></span>
+      <span class="k-spacer"></span>
+      <button class="k-btn" id="lCopy" type="button">Copy results</button>
+      <button class="k-btn primary" id="lSave" type="button">Save as .txt</button>
+    </footer>
+    <span class="k-grip" aria-hidden="true" data-icon="grip"></span>
+  </section>
+
+  <!-- Commands: /chathelp. The server sends the commands this player may use. -->
+  <section id="helpwin" class="k-win k-tool k-resizable hidden" aria-label="Chat commands">
+    <header class="k-head k-grab">
+      <span data-icon="terminal" class="head-icon"></span>
+      <span class="k-title">Commands</span>
+      <span class="k-meta">/chathelp</span>
+      <span class="k-spacer"></span>
+      <button class="k-ib" id="helpClose" type="button" aria-label="Close commands" title="Close (Esc)" data-icon="x"></button>
+    </header>
+    <div class="tool-bar">
+      <label class="k-field grow">
+        <span data-icon="search"></span>
+        <input id="hSearch" type="search" placeholder="Search commands" maxlength="60" aria-label="Search commands">
+      </label>
+    </div>
+    <div id="hList" class="cmd-list k-scroll" role="list"></div>
+    <footer class="k-foot"><span class="k-meta">Click a command to start typing it</span></footer>
+    <span class="k-grip" aria-hidden="true" data-icon="grip"></span>
+  </section>
+
+  <!-- Settings: /chatsettings. The sections are built by app.js. -->
+  <section id="settings" class="k-win k-tool k-resizable settings hidden" aria-label="Chat settings">
+    <header class="k-head k-grab">
+      <span data-icon="sliders" class="head-icon"></span>
+      <span class="k-title">Chat settings</span>
+      <span class="k-spacer"></span>
+      <span class="k-meta saved-note">Saved on this computer</span>
+      <button class="k-ib" id="settingsClose" type="button" aria-label="Close settings" title="Close (Esc)" data-icon="x"></button>
+    </header>
+    <div class="settings-body">
+      <nav class="settings-nav k-scroll" id="sNav" aria-label="Settings sections"></nav>
+      <div class="settings-main k-scroll" id="sMain"></div>
+      <aside class="settings-preview" id="sPreview" aria-label="Live preview">
+        <span class="k-lbl">Live preview</span>
+        <div class="preview-hole"><div class="preview-chat" id="previewChat"></div></div>
+      </aside>
+    </div>
+    <span class="k-grip" aria-hidden="true" data-icon="grip"></span>
+  </section>
+
+  <script src="kit/kit.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -6,6 +6,7 @@
 --   character:creating     (character)           inside the create transaction
 --   character:created      (character)           after commit
 --   character:loaded       (src, character)
+--   character:spawning     (src, character, spawn)  add fields to the client's spawn message
 --   character:unloaded     (src, character, reason)
 --   character:deleting     (character)           inside the delete transaction
 --   character:deleted      (characterId, accountId)
@@ -216,11 +217,14 @@ C.select = MyMod.guard('characters', function(src, session, characterId)
 
     MyMod.Hooks.emit('character:loaded', src, ch)
     MyMod.RPC.push(src, 'hud:update', { name = ch.fullName })
-    MyMod.RPC.push(src, 'character:spawn', {
+    local spawn = {
         position = ch.position or C.spawnPoint(),
         model = serverCfg().models[ch.sex],
         character = publicCharacter(ch),
-    })
+    }
+    -- Modules may add to what the client gets (appearance adds the look).
+    MyMod.Hooks.emit('character:spawning', src, ch, spawn)
+    MyMod.RPC.push(src, 'character:spawn', spawn)
     return ok(publicCharacter(ch))
 end)
 

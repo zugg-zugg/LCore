@@ -38,6 +38,27 @@ function MyModClient.saveSettings(data)
     P.kvpSet(SETTINGS_KEY, json.encode(settings))
 end
 
+-- "Remember username" on the login screen: only the name, on this machine.
+local USERNAME_KEY = 'mymod:last-username'
+
+local function rememberedUsername()
+    local login = MyMod.Config.UI.login
+    if not (login and login.rememberUsername) then return nil end
+    local name = P.kvpGet(USERNAME_KEY)
+    if type(name) == 'string' and name ~= '' then return name end
+    return nil
+end
+
+function MyModClient.rememberUsername(data)
+    local login = MyMod.Config.UI.login
+    if not (login and login.rememberUsername) or type(data) ~= 'table' then return end
+    local name = data.remember == true and type(data.username) == 'string' and data.username or ''
+    local v = MyMod.Config.Core.validation
+    local max = v and v.username and v.username.max or 20
+    if #name > max or name:find('[%c]') then return end
+    P.kvpSet(USERNAME_KEY, name)  -- '' forgets it
+end
+
 -- Players in auth/select are frozen, hidden and invulnerable (and isolated server-side).
 local function isolate(on)
     P.freeze(on)
@@ -57,6 +78,7 @@ local function initUi()
         currency = core.economy.currency,
         items = items,
         settings = settings,
+        rememberedUsername = rememberedUsername(),
     })
 end
 
@@ -130,11 +152,18 @@ end)
 Push.on('character:spawn', function(data)
     CreateThread(function()
         UI.send('characters:spawning', {})
-        if data.model then P.setModel(data.model) end
+        if MyModClient.Appearance then
+            MyModClient.Appearance.applySpawn(data.model, data.appearance)
+        elseif data.model then
+            P.setModel(data.model)
+        end
         P.teleport(data.position)
         Wait(250)
         isolate(false)
         enterWorld(data.character)
+        if data.appearance and data.appearance.creator and MyModClient.Appearance then
+            MyModClient.Appearance.open()
+        end
     end)
 end)
 

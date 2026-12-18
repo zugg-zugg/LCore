@@ -70,8 +70,19 @@
       if (s.accent) root.setProperty('--accent', s.accent);
       root.setProperty('--scale', String(s.scale || 1));
     }
-    $('#brand-title').textContent = ui.branding?.title || state.config.serverName || '';
+    const title = ui.branding?.title || state.config.serverName || '';
+    $('#brand-title').textContent = title;
+    // A logo replaces the title text (the title stays as its alt text).
+    const logo = $('#brand-logo');
+    if (ui.branding?.logo) {
+      logo.src = ui.branding.logo;
+      logo.alt = title;
+    }
+    logo.classList.toggle('hidden', !ui.branding?.logo);
+    $('#brand-title').classList.toggle('hidden', !!ui.branding?.logo);
     $('#brand-tagline').textContent = ui.branding?.tagline || '';
+    $('#brand-kicker').textContent = ui.branding?.kicker || '';
+    $('#brand-intro').textContent = ui.branding?.intro || '';
     $('#brand-footer').textContent = ui.branding?.footer || '';
     renderHud();
   }
@@ -91,6 +102,7 @@
 
   function showScreen(name) {
     $('#screen').classList.toggle('hidden', !name);
+    $('#screen').dataset.view = name || '';
     for (const v of $$('#screen .view')) v.classList.toggle('active', v.id === 'view-' + name);
     if (name) closePanel(true);
   }
@@ -102,6 +114,17 @@
     for (const t of $$('.tab')) t.classList.toggle('active', t.dataset.tab === mode);
     for (const el of $$('.register-only')) el.classList.toggle('hidden', mode !== 'register');
     $('#auth-submit').textContent = mode === 'register' ? 'Create account' : 'Log in';
+    $('#auth-heading').textContent = mode === 'register' ? 'Create your account' : 'Welcome back';
+    const sw = $('#auth-switch');
+    if (state.allowRegistration) {
+      const other = mode === 'register' ? 'login' : 'register';
+      sw.replaceChildren(
+        mode === 'register' ? 'Already have an account? ' : 'New here? ',
+        h('button', { type: 'button', class: 'link', text: mode === 'register' ? 'Log in' : 'Create an account', onclick: () => setAuthMode(other) }),
+      );
+    } else {
+      sw.replaceChildren();
+    }
     $('#auth-password').setAttribute('autocomplete', mode === 'register' ? 'new-password' : 'current-password');
     setMsg('#auth-msg', '');
   }
@@ -154,8 +177,26 @@
       return;
     }
     setMsg('#auth-msg', 'Loading characters...', true);
+    saveRememberedUsername(username);
     $('#auth-password').value = '';
     $('#auth-confirm').value = '';
+  }
+
+  // "Remember username": only the name is kept, on this computer (client KVP via Lua).
+  function rememberEnabled() { return !!state.config?.ui?.login?.rememberUsername; }
+
+  function saveRememberedUsername(username) {
+    if (!rememberEnabled()) return;
+    const remember = $('#auth-remember').checked;
+    state.rememberedUsername = remember ? username : null;
+    post('rememberUsername', { username, remember });
+  }
+
+  function setReveal(on) {
+    const btn = $('#auth-reveal');
+    $('#auth-password').type = on ? 'text' : 'password';
+    btn.setAttribute('aria-pressed', String(on));
+    btn.setAttribute('aria-label', on ? 'Hide password' : 'Show password');
   }
 
   function showAuth(payload) {
@@ -164,9 +205,14 @@
     $('.tab[data-tab=register]').classList.toggle('hidden', !state.allowRegistration);
     setAuthMode('login');
     $('#auth-rules').textContent = rulesText();
+    setReveal(false);
+    const remembered = rememberEnabled() ? state.rememberedUsername : null;
+    $('#auth-remember-row').classList.toggle('hidden', !rememberEnabled());
+    $('#auth-remember').checked = remembered ? true : state.config?.ui?.login?.rememberByDefault !== false;
+    if (remembered) $('#auth-username').value = remembered;
     showScreen('auth');
     if (payload?.message) setMsg('#auth-msg', payload.message);
-    setTimeout(() => $('#auth-username').focus(), 50);
+    setTimeout(() => $(remembered ? '#auth-password' : '#auth-username').focus(), 50);
   }
 
   // ---------------------------------------------------------------- character select
@@ -511,7 +557,7 @@
     const cfg = state.config?.ui?.hud;
     const hud = $('#hud');
     if (!cfg) return;
-    const show = cfg.enabled && state.stage === 'playing' && state.settings.hudVisible !== false && !state.hudHidden;
+    const show = cfg.enabled && state.stage === 'playing' && state.settings.hudVisible !== false && !state.hudHidden && !state.creatorOpen;
     hud.classList.toggle('hidden', !show);
     hud.className = hud.className.replace(/\b(top|bottom)-(left|right)\b/g, '').trim() + ' ' + (state.settings.hudPosition || cfg.position);
     const d = state.hud;
@@ -523,12 +569,242 @@
     $('#hud-bank').textContent = cfg.showBank && d.bank !== undefined ? 'Bank ' + money(d.bank) : '';
   }
 
+  // ---------------------------------------------------------------- appearance creator
+  // The menu only keeps the choices; client/appearance.lua dresses the ped and moves the
+  // camera, and the server checks everything again when the look is saved.
+
+  const CAMERAS = [['face', 'Face'], ['upper', 'Upper body'], ['legs', 'Legs'], ['feet', 'Feet'], ['full', 'Full body']];
+
+  const cr = {
+    open: false,
+    opts: null,
+    section: null,
+    model: null,     // chosen person (model key), null = the current person
+    choices: {},     // slot hex -> item hash, 0 = none; a missing slot keeps the person's own
+    past: [],
+    future: [],
+    misfit: new Set(),
+    busy: false,
+    angle: 0,
+    previewTimer: null,
+    filter: { age: 'all', build: 'all' },
+  };
+
+  const AGES = [['all', 'Any age'], ['young', 'Young'], ['middle', 'Middle-aged'], ['older', 'Older'], ['adult', 'Adult']];
+  const BUILDS = [['all', 'Any build'], ['average', 'Average'], ['heavy', 'Heavy'], ['athletic', 'Athletic']];
+  const labelOf = (list, id) => (list.find(([k]) => k === id) || [id, id])[1];
+
+  const creatorPost = (action, data) => post('creator', { action, ...(data || {}) });
+
+  function crSections() {
+    const list = [];
+    if (cr.opts.people.length) list.push({ id: 'person', label: 'Person' });
+    return list.concat(cr.opts.sections);
+  }
+
+  function crSnapshot() { return { model: cr.model, choices: { ...cr.choices } }; }
+
+  function crChange(fn) {
+    cr.past.push(crSnapshot());
+    if (cr.past.length > 100) cr.past.shift();
+    cr.future = [];
+    fn();
+    crAfterChange();
+  }
+
+  function crAfterChange() {
+    renderCreator();
+    clearTimeout(cr.previewTimer);
+    // Wait for the clicking to settle: the game takes a moment to dress the character.
+    cr.previewTimer = setTimeout(() => creatorPost('preview', { model: cr.model, choices: cr.choices }), 250);
+  }
+
+  function crUndo() {
+    if (!cr.past.length) return;
+    cr.future.push(crSnapshot());
+    Object.assign(cr, cr.past.pop());
+    crAfterChange();
+  }
+
+  function crRedo() {
+    if (!cr.future.length) return;
+    cr.past.push(crSnapshot());
+    Object.assign(cr, cr.future.pop());
+    crAfterChange();
+  }
+
+  // One row of choices: the arrows step through `values`, the grid jumps to one.
+  // `nowText` labels the current value when it is not among `values` (filtered out).
+  function crPicker({ title, values, current, onPick, misfit, nowText }) {
+    const found = values.findIndex((v) => v.value === current);
+    const step = (d) => {
+      if (!values.length) return;
+      const from = found < 0 ? (d > 0 ? -1 : 0) : found;
+      onPick(values[(from + d + values.length) % values.length].value);
+    };
+    const now = found >= 0 ? (values[found].long || values[found].label) : (nowText || '');
+    return h('div', { class: 'cr-slot' },
+      h('div', { class: 'cr-slot-head' },
+        h('h3', { text: title }),
+        h('button', { type: 'button', class: 'cr-step', text: '\u2039', 'aria-label': 'Previous', onclick: () => step(-1) }),
+        h('span', { class: 'now', text: now }),
+        h('button', { type: 'button', class: 'cr-step', text: '\u203A', 'aria-label': 'Next', onclick: () => step(1) })),
+      misfit ? h('p', { class: 'cr-misfit', text: 'This does not fit this person, so it is not shown. Pick another.' }) : null,
+      h('div', { class: 'cr-grid' }, values.map((v) => h('button', {
+        type: 'button',
+        class: [v.value === current ? 'active' : '', v.wide ? 'wide' : ''].join(' ').trim(),
+        text: v.label,
+        title: v.long || v.label,
+        onclick: () => onPick(v.value),
+      }))));
+  }
+
+  function renderCreator() {
+    if (!cr.open) return;
+    $('#cr-undo').disabled = !cr.past.length;
+    $('#cr-redo').disabled = !cr.future.length;
+    const sections = crSections();
+    if (!sections.some((s) => s.id === cr.section)) cr.section = sections[0]?.id;
+    $('#cr-rail').replaceChildren(...sections.map((s) => h('button', {
+      type: 'button', class: s.id === cr.section ? 'active' : '', text: s.label,
+      onclick: () => { cr.section = s.id; renderCreator(); },
+    })));
+    const section = sections.find((s) => s.id === cr.section);
+    $('#cr-title').textContent = section ? section.label : 'Appearance';
+    const body = $('#cr-body');
+    if (!section) {
+      body.replaceChildren(h('p', { class: 'cr-note', text: 'Nothing to choose yet: the server has no appearance data. An admin can collect it with /lab dump.' }));
+      return;
+    }
+    if (section.id === 'person') {
+      const people = cr.opts.people;
+      const describe = (p) => `${p.label} \u00B7 ${labelOf(AGES, p.age)}${p.build !== 'average' ? ' \u00B7 ' + labelOf(BUILDS, p.build) : ''}`;
+      const shown = people.filter((p) => (cr.filter.age === 'all' || p.age === cr.filter.age)
+        && (cr.filter.build === 'all' || p.build === cr.filter.build));
+      const values = shown.map((p) => ({ value: p.key, label: p.label.replace(/^Person /, ''), long: describe(p) }));
+      const chosen = people.find((p) => p.key === cr.model);
+      // Filter chips: only the ages and builds this list has.
+      const chips = (list, key) => h('div', { class: 'segmented cr-chips' }, list
+        .filter(([id]) => id === 'all' || people.some((p) => p[key] === id))
+        .map(([id, label]) => h('button', {
+          type: 'button', class: cr.filter[key] === id ? 'active' : '', text: label,
+          onclick: () => { cr.filter[key] = id; renderCreator(); },
+        })));
+      body.replaceChildren(
+        h('p', { class: 'cr-note', text: 'Face, skin and build come with the person. Hair, eyes and clothes are chosen on top. Changing person takes a few seconds.' }),
+        chips(AGES, 'age'),
+        chips(BUILDS, 'build'),
+        values.length
+          ? crPicker({ title: `People (${values.length})`, values, current: cr.model, nowText: chosen ? describe(chosen) : '',
+              onPick: (v) => crChange(() => { cr.model = v; }) })
+          : h('p', { class: 'cr-note', text: 'Nobody matches these filters.' }));
+      return;
+    }
+    body.replaceChildren(...section.slots.map((s) => {
+      const values = [{ value: undefined, label: 'Own', long: 'Person\'s own', wide: true }];
+      if (s.optional) values.push({ value: 0, label: 'None', long: 'None', wide: true });
+      s.items.forEach((hash, i) => values.push({ value: hash, label: String(i + 1), long: `${i + 1} of ${s.items.length}` }));
+      return crPicker({
+        title: s.label, values, current: cr.choices[s.slot], misfit: cr.misfit.has(s.slot),
+        onPick: (v) => crChange(() => {
+          if (v === undefined) delete cr.choices[s.slot]; else cr.choices[s.slot] = v;
+        }),
+      });
+    }));
+  }
+
+  function crShuffle() {
+    const section = crSections().find((s) => s.id === cr.section);
+    if (!section) return;
+    const pick = (list) => list[Math.floor(Math.random() * list.length)];
+    crChange(() => {
+      if (section.id === 'person') { cr.model = pick(cr.opts.people).key; return; }
+      for (const s of section.slots) {
+        const pool = s.optional ? s.items.concat([0]) : s.items;
+        cr.choices[s.slot] = pick(pool);
+      }
+    });
+  }
+
+  function openCreator(p) {
+    Object.assign(cr, {
+      open: true, opts: { people: p.people || [], sections: p.sections || [] }, section: null,
+      model: p.current?.model || null, choices: { ...(p.current?.choices || {}) },
+      past: [], future: [], misfit: new Set(), angle: 0, filter: { age: 'all', build: 'all' },
+    });
+    $('#cr-cams').classList.remove('hidden');
+    $('.cr-zoom').classList.remove('hidden');
+    $('#cr-hint').textContent = 'Drag to rotate \u00B7 Scroll to zoom \u00B7 Ctrl+Z to undo';
+    state.creatorOpen = true;
+    closePanel(true);
+    $('#cr-zoom').value = 1;
+    $('#cr-cams').replaceChildren(...CAMERAS.map(([id, label]) => h('button', {
+      type: 'button', class: id === 'full' ? 'active' : '', text: label, 'data-cam': id,
+      onclick: (e) => {
+        $$('#cr-cams button').forEach((b) => b.classList.toggle('active', b === e.currentTarget));
+        creatorPost('camera', { preset: id });
+      },
+    })));
+    $('#creator').classList.remove('hidden');
+    renderCreator();
+    renderHud();
+  }
+
+  function closeCreator() {
+    cr.open = false;
+    state.creatorOpen = false;
+    $('#creator').classList.add('hidden');
+    renderHud();
+  }
+
+  function creatorStatus(p) {
+    cr.busy = !!p.busy;
+    $('#cr-busy').classList.toggle('hidden', !cr.busy);
+    if (p.misfit) { cr.misfit = new Set(p.misfit); renderCreator(); }
+    if (p.failed) toast('Could not change to that person. Try another.', 'error');
+    if (p.camera === false) {
+      // No preview camera in this game build: dragging turns the character instead.
+      $('#cr-cams').classList.add('hidden');
+      $('.cr-zoom').classList.add('hidden');
+      $('#cr-hint').textContent = 'Drag to turn your character \u00B7 Ctrl+Z to undo';
+    }
+  }
+
+  async function crFinish() {
+    const btn = $('#cr-finish');
+    btn.disabled = true;
+    const res = await creatorPost('finish', { model: cr.model, choices: cr.choices });
+    btn.disabled = false;
+    if (!res || !res.ok) toast(res?.message || 'Could not save your appearance.', 'error');
+  }
+
+  // Drag anywhere outside the menu to turn the camera around the character; scroll to zoom.
+  (() => {
+    const drag = $('#cr-drag');
+    let from = null;
+    let sent = 0;
+    drag.addEventListener('mousedown', (e) => { from = { x: e.clientX, angle: cr.angle }; drag.classList.add('dragging'); });
+    window.addEventListener('mouseup', () => { from = null; drag.classList.remove('dragging'); });
+    window.addEventListener('mousemove', (e) => {
+      if (!from || !cr.open) return;
+      cr.angle = (from.angle - (e.clientX - from.x) * 0.4 + 360) % 360;
+      const now = performance.now();
+      if (now - sent > 40) { sent = now; creatorPost('orbit', { angle: cr.angle }); }
+    });
+    drag.addEventListener('wheel', (e) => {
+      const zoom = $('#cr-zoom');
+      zoom.value = Math.min(2, Math.max(0.5, Number(zoom.value) + (e.deltaY > 0 ? 0.1 : -0.1)));
+      creatorPost('zoom', { value: Number(zoom.value) });
+    }, { passive: true });
+  })();
+
   // ---------------------------------------------------------------- messages from Lua
 
   const handlers = {
     'init': (p) => {
       state.config = p;
       state.settings = p.settings || {};
+      state.rememberedUsername = typeof p.rememberedUsername === 'string' ? p.rememberedUsername : null;
       applyTheme();
     },
     'auth:show': showAuth,
@@ -544,7 +820,10 @@
       showScreen(null);
       renderHud();
     },
-    'panel:open': (p) => openPanel(p.panel, p.data),
+    'creator:open': openCreator,
+    'creator:status': creatorStatus,
+    'creator:close': closeCreator,
+    'panel:open': (p) => { if (!state.creatorOpen) openPanel(p.panel, p.data); },
     'panel:close': () => closePanel(true),
     'hud:update': (p) => { Object.assign(state.hud, p); renderHud(); },
     'hud:visible': () => renderHud(),
@@ -564,6 +843,7 @@
 
   for (const t of $$('.tab')) t.addEventListener('click', () => setAuthMode(t.dataset.tab));
   $('#auth-form').addEventListener('submit', submitAuth);
+  $('#auth-reveal').addEventListener('click', () => setReveal($('#auth-password').type === 'password'));
   $('#create-form').addEventListener('submit', submitCreate);
   $('#create-form [name=backstory]').addEventListener('input', storyCount);
   $('#btn-create-back').addEventListener('click', () => showScreen('select'));
@@ -573,7 +853,24 @@
   $('#modal-confirm').addEventListener('click', confirmModal);
   $('#modal-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') confirmModal(); });
 
+  $('#cr-undo').addEventListener('click', crUndo);
+  $('#cr-redo').addEventListener('click', crRedo);
+  $('#cr-finish').addEventListener('click', crFinish);
+  $('#cr-shuffle').addEventListener('click', crShuffle);
+  $('#cr-reset-view').addEventListener('click', () => {
+    cr.angle = 0;
+    $('#cr-zoom').value = 1;
+    creatorPost('resetView');
+  });
+  $('#cr-zoom').addEventListener('input', (e) => creatorPost('zoom', { value: Number(e.target.value) }));
+
   window.addEventListener('keydown', (e) => {
+    if (cr.open) {
+      const key = e.key.toLowerCase();
+      if (e.ctrlKey && key === 'z') { e.preventDefault(); return e.shiftKey ? crRedo() : crUndo(); }
+      if (e.ctrlKey && key === 'y') { e.preventDefault(); return crRedo(); }
+      return; // Escape does not leave the creator: Finish does.
+    }
     if (e.key !== 'Escape') return;
     if (!$('#modal').classList.contains('hidden')) return closeModal();
     if (state.panel) return closePanel();
@@ -589,6 +886,21 @@
     emit(type, payload, delay = 150) { setTimeout(() => window.postMessage({ type, payload }, '*'), delay); },
     screen() { return { characters: this.chars, max: 3, canCreate: this.chars.length < 3, allowDelete: true }; },
     async post(name, data) {
+      if (name === 'creator') {
+        if (data.action === 'preview') {
+          this.emit('creator:status', { busy: true }, 0);
+          this.emit('creator:status', { busy: false, misfit: data.choices?.D49A5421 === 3735928559 ? ['D49A5421'] : [] }, 700);
+        }
+        if (data.action === 'finish') {
+          this.emit('creator:close', {}, 100);
+          this.emit('toast', { message: 'Appearance saved (mock).', kind: 'success' }, 150);
+        }
+        return { ok: true };
+      }
+      if (name === 'rememberUsername') {
+        if (data.remember) localStorage.setItem('mock:username', data.username); else localStorage.removeItem('mock:username');
+        return { ok: true };
+      }
       if (name !== 'rpc') return { ok: true };
       const p = data.payload || {};
       switch (data.name) {
@@ -624,18 +936,47 @@
     devBar() {
       if ($('#devbar')) return;
       const bar = h('div', { id: 'devbar', style: 'position:absolute;left:18px;top:18px;display:flex;gap:6px' },
+        h('button', { class: 'btn small', type: 'button', text: 'creator', onclick: () => handlers['creator:open'](this.creatorData()) }),
         ['inventory', 'shop', 'settings'].map((p) => h('button', {
           class: 'btn small', type: 'button', text: p,
           onclick: () => handlers['panel:open']({ panel: p, data: p === 'shop' ? { id: 'general', label: '24/7 Supermarket', payWith: 'cash', balance: { cash: 420, bank: 8150 }, owned: { bread: 3 }, items: [{ item: 'bread', label: 'Bread', buy: 6, sell: 2 }, { item: 'coffee', label: 'Coffee', buy: 5 }] } : null }),
         })));
       $('#app').append(bar);
     },
+    creatorData() {
+      const items = (n, seed) => Array.from({ length: n }, (_, i) => (seed + i * 7919) >>> 0);
+      return {
+        people: Array.from({ length: 40 }, (_, i) => ({
+          key: '0x' + (0xA0000000 + i).toString(16).toUpperCase().padStart(16, '0'),
+          label: `Person ${i + 1}`,
+          age: ['adult', 'young', 'older', 'adult', 'middle'][i % 5],
+          build: i % 9 === 0 ? 'heavy' : i % 13 === 0 ? 'athletic' : 'average',
+        })),
+        sections: [
+          { id: 'hair', label: 'Hair', slots: [
+            { slot: '864B03AE', label: 'Hair style', items: items(20, 1000) },
+            { slot: '83BC550A', label: 'Hair colour', items: items(16, 2000) },
+            { slot: '44D2709F', label: 'Facial hair', optional: true, items: items(10, 3000) }] },
+          { id: 'details', label: 'Details', slots: [{ slot: 'F87BA513', label: 'Eyes', items: items(2, 4000) }] },
+          { id: 'clothing', label: 'Clothing', slots: [
+            { slot: 'B7174333', label: 'Top', items: items(12, 5000) },
+            { slot: '917311A8', label: 'Trousers', items: items(15, 6000) },
+            { slot: 'D7C6BADD', label: 'Shoes', optional: true, items: items(18, 7000) }] },
+          { id: 'accessories', label: 'Accessories', slots: [
+            { slot: '9925C067', label: 'Hat', optional: true, items: items(11, 8000) },
+            { slot: 'D49A5421', label: 'Glasses', optional: true, items: items(12, 9000) },
+            { slot: '284F1925', label: 'Necklace', optional: true, items: items(12, 10000) }] },
+        ],
+        current: { model: '0x00000000A0000000', choices: {} },
+      };
+    },
     boot() {
       document.body.style.background = 'linear-gradient(135deg, #3a4357, #1d2230)';
       this.emit('init', {
-        serverName: 'My Roleplay Server', currency: '$', settings: {},
+        serverName: 'My Roleplay Server', currency: '$', settings: {}, rememberedUsername: localStorage.getItem('mock:username'),
         ui: {
-          branding: { title: 'My Roleplay Server', tagline: 'A text-driven roleplay community', footer: 'Dev preview - mock data' },
+          branding: { title: 'My Roleplay Server', logo: 'img/logo.png', tagline: 'A text-driven roleplay community', kicker: 'After dark, the city talks', intro: 'Neon nights, ocean air and stories written one line at a time. Log in to pick up where your character left off.', footer: 'Dev preview - mock data' },
+          login: { rememberUsername: true, rememberByDefault: true },
           theme: {}, hud: { enabled: true, position: 'bottom-right', showName: true, showJob: true, showCash: true, showBank: true },
           allowPlayerCustomization: true, toastMs: 4500,
         },

@@ -292,6 +292,14 @@ end
 
 function GetConvar(name, default) return H.convars[name] or default end
 function GetCurrentResourceName() return 'my-mod' end
+
+-- Resource files, kept in memory.
+H.files = {}
+function LoadResourceFile(res, path) return H.files[res .. '/' .. path] end
+function SaveResourceFile(res, path, data, len)
+    H.files[res .. '/' .. path] = data
+    return true
+end
 function GetInvokingResource() return H.invoker end
 function IsDuplicityVersion() return true end
 
