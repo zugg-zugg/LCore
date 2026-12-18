@@ -229,6 +229,40 @@ RPChat.Config = {
             style = 'action', color = '#C9CED8', prefix = '',
             selectable = false, nameStyle = 'character',
         },
+        -- Long and low versions: the same action heard as far as a shout, or only as near
+        -- as a low voice.
+        melong = {
+            enabled = true, label = '/melong', kind = 'proximity', radius = 40.0,
+            description = 'An action people far away can see, as far as a shout carries.',
+            commands = { 'melong' },
+            format = '* {name} {text}',
+            style = 'action', color = '#C9CED8', prefix = '',
+            selectable = false, nameStyle = 'character',
+        },
+        melow = {
+            enabled = true, label = '/melow', kind = 'proximity', radius = 6.0,
+            description = 'An action only people close by see.',
+            commands = { 'melow' },
+            format = '* {name} {text}',
+            style = 'action', color = '#C9CED8', prefix = '',
+            selectable = false, nameStyle = 'character',
+        },
+        dolong = {
+            enabled = true, label = '/dolong', kind = 'proximity', radius = 40.0,
+            description = 'Describe something people far away can see.',
+            commands = { 'dolong' },
+            format = '* {text} (( {name} ))',
+            style = 'action', color = '#C9CED8', prefix = '',
+            selectable = false, nameStyle = 'character',
+        },
+        dolow = {
+            enabled = true, label = '/dolow', kind = 'proximity', radius = 6.0,
+            description = 'Describe something only people close by notice.',
+            commands = { 'dolow' },
+            format = '* {text} (( {name} ))',
+            style = 'action', color = '#C9CED8', prefix = '',
+            selectable = false, nameStyle = 'character',
+        },
         ame = {
             -- "Action above head": a short visible action for people close by.
             enabled = true, label = '/ame', kind = 'proximity', radius = 10.0,
@@ -401,6 +435,21 @@ RPChat.Config = {
             maxLines = 5000,        -- oldest lines are dropped past this (about 150 bytes each)
         },
         -- Message tools players see on hover. Switch any of them off for the whole server.
+        -- Chat tabs (settings → Tabs). Each tab shows the channels the player picks, with an
+        -- unread count while another tab is open; "All" is always there and shows every
+        -- channel not hidden in settings → Messages. With no tab besides All there is no tab
+        -- strip, so the window looks as before. Tabs are a view: search, replies and the
+        -- chat log still see every message.
+        tabs = {
+            enabled = true,   -- false: no tabs, and no Tabs section in settings
+            max = 6,          -- most tabs a player can add besides All
+            -- Tabs a player starts with, until they change their own (settings → Tabs →
+            -- "Use the server's tabs" brings these back). `send`: the channel the input
+            -- switches to on that tab (optional). For example:
+            --   { name = 'Radio', channels = { 'radio', 'department' }, send = 'radio' },
+            --   { name = 'OOC', channels = { 'ooc', 'looc', 'private' }, send = 'ooc' },
+            defaults = {},
+        },
         features = {
             replies = true,     -- reply to a message (the server also refuses replies when off)
             threads = true,     -- show a whole conversation

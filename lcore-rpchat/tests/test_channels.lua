@@ -25,7 +25,7 @@ Test.suite('channel radius', function(t)
     local savedRate = RPChat.Config.rateLimit.messages
     RPChat.Config.rateLimit.messages = { max = 1000, per = 1000 }
     t.test('each proximity channel reaches exactly its radius', function(a)
-        for _, id in ipairs({ 'local', 'whisper', 'low', 'shout' }) do
+        for _, id in ipairs({ 'local', 'whisper', 'low', 'shout', 'melong', 'melow', 'dolong', 'dolow' }) do
             local r = C[id].radius
             lineUp({ r - 0.01, r, r + 0.01 })
             a.ok(PL.send(1, id, 'testing ' .. id))

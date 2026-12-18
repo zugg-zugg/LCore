@@ -33,6 +33,32 @@
 .chan-name { font-size: 12px; letter-spacing: 0.08em; color: var(--text); white-space: nowrap; }
 .chat-head .k-meta { font-size: 12px; }
 
+/* Tabs: with a tab besides All, the strip takes the channel name's place in the header. */
+.tab-strip { display: none; align-items: stretch; gap: 2px; min-width: 0; height: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; margin-left: -8px; }
+.tab-strip::-webkit-scrollbar { display: none; }
+.chat.has-tabs .tab-strip { display: flex; }
+.chat.has-tabs.locked .head-title.view-normal { display: none; }
+.chat.has-tabs:not(.locked) .tab-strip { display: none; }
+.tab {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; flex: none;
+  padding: 0 9px; border: 0; background: transparent; color: var(--muted);
+  font: 600 11px/1 var(--font); letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer;
+  transition: color 0.12s ease;
+}
+.tab:hover { color: var(--text-dim); }
+.tab[aria-selected="true"] { color: var(--text); }
+.tab[aria-selected="true"]::after {
+  content: ""; position: absolute; left: 9px; right: 9px; bottom: -1px; height: 2px;
+  border-radius: 2px 2px 0 0; background: var(--accent);
+}
+.tab:focus-visible { outline: none; color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); border-radius: 6px; }
+.tab-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-badge {
+  min-width: 16px; height: 16px; padding: 0 5px; border-radius: 8px;
+  background: var(--accent); color: #101216;
+  font: 600 10px/16px var(--font); letter-spacing: 0; text-align: center;
+}
+
 /* Unlocked (/chatlayout): accent frame, move header, edge and corner handles. */
 .chat .view-layout, .chat .layout-help { display: none; }
 .chat:not(.locked) .view-layout { display: flex; }
@@ -308,6 +334,12 @@ body.contrast .k-chip { background: #222; color: #7df9ff !important; }
 .s-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 0 36px; }
 .s-div { height: 1px; margin: 4px 0 16px; background: var(--divider); }
 .s-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.s-actions .k-btn svg { width: 14px; height: 14px; margin-right: 6px; }
+.s-tab { padding: 12px 14px 10px; border: 1px solid var(--divider); border-radius: var(--radius); background: color-mix(in srgb, var(--elevated) 40%, transparent); }
+.s-tab .k-field { width: 200px; height: 32px; }
+.s-tab .k-field.invalid { border-color: var(--error); }
+.s-tab .s-checks { margin-top: 6px; }
+.s-warn { color: var(--warning); }
 .s-banner {
   display: flex;
   align-items: center;

@@ -33,7 +33,7 @@ function N.clientConfig(src)
     table.sort(list, function(a, b) return a.label:lower() < b.label:lower() end)
     local ui = U.copy(cfg.ui)
     return {
-        version = '1.2.0',
+        version = '1.3.0',
         you = src,
         channels = list,
         defaultChannel = cfg.defaultChannel,
