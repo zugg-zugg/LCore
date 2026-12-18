@@ -1,4 +1,4 @@
--- Appearance lab, client side (developer tool; see server/modules/applab).
+-- Appearance lab, client side (developer tool; see server/module.lua).
 -- The server's /lab command pushes 'applab:*' here; results go back with the applab:report RPC,
 -- which the server only accepts from players with command.lab.
 

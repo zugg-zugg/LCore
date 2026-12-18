@@ -62,8 +62,4 @@ LCore.Config.UI = {
     allowPlayerCustomization = true,
 
     toastMs = 4500,
-
-    keys = {
-        inventory = 'I',
-    },
 }

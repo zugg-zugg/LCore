@@ -1,23 +1,26 @@
 -- Appearance: what each character looks like, the creator that sets it, and the lock.
 --
 -- A look is a base person (a ped model: face, skin and body come with it) plus one choice per
--- slot in config/appearance.lua: an item hash, or 0 for "none" in an optional slot. Slots not
+-- slot in config.lua: an item hash, or 0 for "none" in an optional slot. Slots not
 -- chosen keep what the person wears. Owns lcore_appearance_looks.
 --
 -- The creator opens when a character spawns without a locked look. While it is open the
 -- player is in a bucket of their own. Saving locks the look (config lockAfterCreation); staff
 -- reopen it with /resetlook. A barber, tailor or surgeon module can do the same later through
--- LCore.Appearance.openEditor(src).
+-- exports['lcore-appearance']:openEditor(src).
 --
 -- People come from data/people.lua (adult GTA VI models with sex, age and build), filtered
 -- by the character's sex. Until a curated item list exists, items are what the appearance lab
--- has seen (applab); an item only ever seen on the other sex is not offered.
+-- in lcore-devtools has seen; an item only ever seen on the other sex is not offered.
 
 local DB, U = LCore.DB, LCore.Util
 local ok, err = LCore.ok, LCore.err
 
 local A = {}
 LCore.Appearance = A
+
+-- Players allowed to save a look right now (the creator is open for them), by server id.
+local editing = {}
 
 local function cfg() return LCore.Config.Appearance end
 local function hexOf(n) return ('%08X'):format(n & 0xFFFFFFFF) end
@@ -98,7 +101,7 @@ end
 
 -- What the creator offers this sex: people and, per section, the slots with their items.
 function A.options(sex)
-    local lab = LCore.Modules.isStarted('applab') and LCore.AppLab or nil
+    local lab = LCore.Modules.isStarted('applab') and LCore.use('lcore-devtools') or nil
     local sections = {}
     for _, section in ipairs(cfg().sections) do
         local slots = {}
@@ -152,9 +155,8 @@ end
 
 -- Lets a playing character edit their look once (staff, or later a barber or surgeon).
 function A.openEditor(src)
-    local session = LCore.Sessions.get(src)
-    if not session or not session.character then return err('not_playing', 'Not playing a character.') end
-    session.appearanceEditing = true
+    if not LCore.Sessions.characterId(src) then return err('not_playing', 'Not playing a character.') end
+    editing[src] = true
     LCore.RPC.push(src, 'appearance:open', {})
     return ok()
 end
@@ -162,7 +164,6 @@ end
 LCore.Modules.register({
     name = 'appearance',
     dependsOn = { 'characters' },
-    after = { 'applab' },
     migrations = {
         {
             version = 1,
@@ -181,15 +182,15 @@ LCore.Modules.register({
     onStart = function()
         local Hooks, RPC, Commands = LCore.Hooks, LCore.RPC, LCore.Commands
 
-        Hooks.on('character:spawning', function(src, ch, spawn)
+        Hooks.on('character:spawn', function(spawn, src, ch)
             local look = A.get(ch.id)
             if look and look.model then spawn.model = look.model end
             spawn.appearance = { choices = look and encodeChoices(look.choices) or {} }
             if not (look and look.locked) then
                 spawn.appearance.creator = true
-                local session = LCore.Sessions.get(src)
-                if session then session.appearanceEditing = true end
+                editing[src] = true
             end
+            return spawn
         end)
 
         Hooks.on('character:deleting', function(ch)
@@ -197,13 +198,12 @@ LCore.Modules.register({
         end)
 
         Hooks.on('character:unloaded', function(src)
-            local session = LCore.Sessions.get(src)
-            if session then session.appearanceEditing = nil end
+            editing[src] = nil
         end)
 
         -- The creator asks for its options; the player moves to a private bucket meanwhile.
         RPC.register('appearance:open', { stage = 'playing', rate = { max = 6, per = 10000 } }, function(src, session)
-            if not session.appearanceEditing then return err('locked', 'Your appearance is locked.') end
+            if not editing[src] then return err('locked', 'Your appearance is locked.') end
             LCore.Sessions.isolate(src)
             local look = A.get(session.character.id)
             local opts = A.options(session.character.sex)
@@ -223,16 +223,16 @@ LCore.Modules.register({
                 choices = { type = 'string', max = 4000 },
             },
         }, function(src, session, p)
-            if not session.appearanceEditing then return err('locked', 'Your appearance is locked.') end
+            if not editing[src] then return err('locked', 'Your appearance is locked.') end
             local model = (p.model and p.model ~= '') and p.model:upper():gsub('^0X', '0x') or nil
             local choices = decodeChoices(p.choices)
             if not choices then return err('bad_choices', 'Bad appearance data.') end
             local valid = validate(model, choices, session.character.sex)
             if not valid.ok then return valid end
             A.save(session.character.id, model, choices, cfg().lockAfterCreation ~= false)
-            session.appearanceEditing = nil
+            editing[src] = nil
             LCore.Platform.setBucket(src, LCore.Config.Server.spawn.bucket or 0)
-            LCore.Log.info('appearance', '%s (%d) saved the look of #%d', session.name, src, session.character.id)
+            LCore.Log.info('appearance', '%s (%d) saved the look of #%d', session.username or '?', src, session.character.id)
             return ok({ message = 'Appearance saved.' })
         end)
 

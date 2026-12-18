@@ -7,20 +7,17 @@ description 'LCore core: accounts, characters, sessions and the shared UI shell 
 version '1.0.0'
 
 -- Load order matters: namespace, then config, then shared helpers.
+-- Feature modules run in their own lcore-* resources and include the files they need from
+-- here as '@lcore-core/<path>': the server base, server/lib/* and client/lib.lua.
 shared_scripts {
     'shared/lcore.lua',
     'config/core.lua',
     'config/ui.lua',
-    'config/items.lua',
-    'config/jobs.lua',
-    'config/shops.lua',
-    'config/appearance.lua',
     'shared/validation.lua',
 }
 
 server_scripts {
     'config/server.lua',
-    'data/people.lua',
     'server/core/platform.lua',
     'server/core/log.lua',
     'server/core/crypto.lua',
@@ -32,10 +29,12 @@ server_scripts {
     'server/core/sessions.lua',
     'server/core/rpc.lua',
     'server/core/commands.lua',
-    -- Feature modules only register themselves; boot.lua orders them by dependency.
-    -- A new module is a new folder here with a module.lua; nothing else changes.
+    -- Core modules only register themselves; boot.lua orders them by dependency.
     'server/modules/*/module.lua',
     'server/core/api.lua',
+    -- For the other lcore-* resources (they do nothing here).
+    'server/lib/bridge.lua',
+    'server/lib/module.lua',
     'tests/framework.lua',
     'tests/test_*.lua',
     'server/core/boot.lua',
@@ -46,9 +45,8 @@ client_scripts {
     'client/nui.lua',
     'client/main.lua',
     'client/commands.lua',
-    'client/outfit.lua',
-    'client/appearance.lua',
-    'client/applab.lua',
+    -- For the other lcore-* resources (does nothing here).
+    'client/lib.lua',
 }
 
 ui_page 'web/index.html'

@@ -4,6 +4,7 @@
 -- CHECK constraints make a negative balance impossible even if a bug slipped through.
 --
 -- Hook emitted after commit: money:changed (characterId, account, delta, newBalance, reason)
+-- Other resources use it through exports['lcore-economy'] (server/api.lua).
 
 local DB, U, V = LCore.DB, LCore.Util, LCore.Validate
 local ok, err = LCore.ok, LCore.err
@@ -13,7 +14,7 @@ LCore.Economy = E
 
 E.ACCOUNTS = { cash = true, bank = true }
 
-local function cfg() return LCore.Config.Server.economy end
+local function cfg() return LCore.Config.Economy end
 
 local function cleanReason(reason)
     if type(reason) ~= 'string' then return 'unspecified' end
@@ -182,10 +183,11 @@ LCore.Modules.register({
         end)
         Hooks.on('character:loaded', function(src, character) E.pushHud(src, character.id) end)
 
-        LCore.Characters.addSummaryProvider(function(characterId, summary)
+        Hooks.on('character:summary', function(summary, characterId)
             local row = DB.single('SELECT cash, bank FROM lcore_economy_money WHERE character_id = ?', { characterId })
             summary.cash = row and U.toInteger(row.cash) or cfg().startingCash
             summary.bank = row and U.toInteger(row.bank) or cfg().startingBank
+            return summary
         end)
 
         LCore.RPC.register('economy:balance', { stage = 'playing' }, function(_, session)

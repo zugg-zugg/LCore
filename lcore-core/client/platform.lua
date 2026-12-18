@@ -9,7 +9,7 @@ local P = LCoreClient.Platform
 local warned = {}
 
 function P.log(msg)
-    msg = '[lcore-core] ' .. tostring(msg)
+    msg = '[' .. ((LCore and LCore.resource) or 'lcore') .. '] ' .. tostring(msg)
     if Citizen and type(Citizen.Trace) == 'function' then
         Citizen.Trace(msg .. '\n')
     elseif type(print) == 'function' then

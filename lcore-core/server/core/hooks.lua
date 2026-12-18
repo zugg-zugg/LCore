@@ -6,6 +6,11 @@
 --                           so other resources can AddEventHandler it.
 --   Hooks.run(name, ...)    inside a transaction; a handler error aborts the whole operation.
 --   Hooks.ask(name, ...)    veto: the first handler returning false, reason stops the action.
+--   Hooks.filter(name, value, ...)  each handler returns the new value (nil keeps it).
+--
+-- Handlers from other lcore-* resources arrive through the `on` export. Arguments reach them
+-- as copies, so a handler that wants to change something returns it from a filter instead of
+-- editing a table in place.
 
 LCore.Hooks = {}
 local H = LCore.Hooks
@@ -78,6 +83,18 @@ function H.ask(name, ...)
         if allowed == false then return false, reason end
     end
     return true
+end
+
+function H.filter(name, value, ...)
+    for _, e in ipairs(snapshot(name)) do
+        local ok, res = pcall(e.fn, value, ...)
+        if not ok then
+            LCore.Log.error('hooks', 'filter for "%s" failed: %s', name, tostring(res))
+        elseif res ~= nil then
+            value = res
+        end
+    end
+    return value
 end
 
 function H.count(name)

@@ -68,15 +68,12 @@ end
 
 local function initUi()
     local core = LCore.Config.Core
-    local items = {}
-    for id, def in pairs(LCore.Config.Items) do items[id] = { label = def.label } end
     UI.send('init', {
         ui = LCore.Config.UI,
         serverName = core.serverName,
         validation = core.validation,
         sexes = core.characters.sexes,
         currency = core.economy.currency,
-        items = items,
         settings = settings,
         rememberedUsername = rememberedUsername(),
     })
@@ -149,21 +146,40 @@ Push.on('session:stage', function(data)
     handleStage(data)
 end)
 
+-- Spawn dressing. A resource that dresses characters (lcore-appearance) claims it with the
+-- claimSpawnDressing export; at spawn it gets the local event 'lcore:spawn:dress' (token,
+-- data) and answers 'lcore:spawn:dressed' (token) when done. Exports cannot wait, so the
+-- handshake is two events. Without a dresser (or after 20 s) only the model is set.
+local dresser = nil
+local dressedToken = nil
+local nextToken = 0
+
+AddEventHandler('lcore:spawn:dressed', function(token)
+    if token == nextToken then dressedToken = token end
+end)
+
+local function dress(data)
+    if not dresser then
+        if data.model then P.setModel(data.model) end
+        return
+    end
+    nextToken = nextToken + 1
+    local token = nextToken
+    TriggerEvent('lcore:spawn:dress', token, data)
+    local deadline = GetGameTimer() + 20000
+    while dressedToken ~= token and dresser and GetGameTimer() < deadline do Wait(50) end
+end
+
 Push.on('character:spawn', function(data)
     CreateThread(function()
         UI.send('characters:spawning', {})
-        if LCoreClient.Appearance then
-            LCoreClient.Appearance.applySpawn(data.model, data.appearance)
-        elseif data.model then
-            P.setModel(data.model)
-        end
+        dress(data)
         P.teleport(data.position)
         Wait(250)
         isolate(false)
         enterWorld(data.character)
-        if data.appearance and data.appearance.creator and LCoreClient.Appearance then
-            LCoreClient.Appearance.open()
-        end
+        -- Resources react once the character is in the world (the creator opens here).
+        TriggerEvent('lcore:character:entered', data)
     end)
 end)
 
@@ -201,11 +217,44 @@ function LCoreClient.onUiReady()
     if state.stage ~= 'boot' then requestSession(0) end
 end
 
+-- Exports for the other lcore-* client scripts. Panels and the creator are drawn by this
+-- resource's page until each module has its own.
+local nuiHandlers = {}
+
+exports('openPanel', function(name, data) LCoreClient.openPanel(name, data) end)
+exports('uiSend', function(kind, payload) UI.send(kind, payload) end)
+exports('uiFocus', function(on) UI.focus(on) end)
+exports('claimSpawnDressing', function() dresser = GetInvokingResource() end)
+
+-- A page callback handled by another resource: fn(data, cb), and cb must be called once.
+exports('onNui', function(name, fn)
+    if type(name) ~= 'string' or type(fn) ~= 'function' and type(fn) ~= 'table' then return false end
+    if not nuiHandlers[name] then
+        RegisterNUICallback(name, function(data, cb)
+            local h = nuiHandlers[name]
+            if not h or not h.fn then return cb({ ok = false, error = 'unavailable' }) end
+            local ok, e = pcall(h.fn, data, cb)
+            if not ok then
+                P.log(('page callback %s failed: %s'):format(name, tostring(e)))
+                cb({ ok = false, error = 'internal_error' })
+            end
+        end)
+    end
+    nuiHandlers[name] = { fn = fn, owner = GetInvokingResource() }
+    return true
+end)
+
 AddEventHandler('onResourceStop', function(resource)
     if resource == GetCurrentResourceName() then
         UI.focus(false)
         isolate(false)
+        return
     end
+    -- That resource's function references stop working with it.
+    for _, h in pairs(nuiHandlers) do
+        if h.owner == resource then h.fn = nil end
+    end
+    if dresser == resource then dresser = nil end
 end)
 
 -- Boot ------------------------------------------------------------------

@@ -11,8 +11,56 @@ LCore.DB = {}
 local DB = LCore.DB
 local U = LCore.Util
 
-local depth = 0
+-- Transactions across resources. Every lcore-* resource shares one SQLite connection, so a
+-- module called from inside another resource's transaction writes inside it. lcore-core keeps
+-- the single nesting depth for all of them (txEnter/txLeave/txDepth exports), and announces
+-- each level's end with the synchronous local event 'lcore:db:tx' (outcome, level), so every
+-- resource runs its after-commit callbacks only once the outermost COMMIT has happened.
+local Tx = {}
+if LCore.isCore then
+    local depth = 0
+    function Tx.enter() depth = depth + 1 return depth end
+    function Tx.depth() return depth end
+    function Tx.leave(level, outcome)
+        depth = level - 1
+        TriggerEvent('lcore:db:tx', outcome, level)
+    end
+    if exports ~= nil then
+        exports('txEnter', Tx.enter)
+        exports('txLeave', Tx.leave)
+        exports('txDepth', Tx.depth)
+    end
+else
+    function Tx.enter() return exports['lcore-core']:txEnter() end
+    function Tx.depth() return exports['lcore-core']:txDepth() end
+    function Tx.leave(level, outcome) exports['lcore-core']:txLeave(level, outcome) end
+end
+
+-- This resource's after-commit callbacks, by the level they were queued at.
 local afterCommitQueues = {}
+
+AddEventHandler('lcore:db:tx', function(outcome, level)
+    if outcome == 'release' then
+        local q = afterCommitQueues[level]
+        afterCommitQueues[level] = nil
+        if q then
+            local parent = afterCommitQueues[level - 1] or {}
+            afterCommitQueues[level - 1] = parent
+            for _, fn in ipairs(q) do parent[#parent + 1] = fn end
+        end
+    elseif outcome == 'rollback' then
+        for l in pairs(afterCommitQueues) do
+            if l >= level then afterCommitQueues[l] = nil end
+        end
+    elseif outcome == 'commit' then
+        local q = afterCommitQueues[1] or {}
+        afterCommitQueues = {}
+        for _, fn in ipairs(q) do
+            local ok, e = pcall(fn)
+            if not ok then LCore.Log.error('db', 'after-commit callback failed: %s', tostring(e)) end
+        end
+    end
+end)
 
 local function normaliseParams(params)
     if params == nil then return nil end
@@ -102,48 +150,39 @@ end
 -- Runs fn after the outermost transaction commits (immediately if none is open).
 -- Callbacks queued inside a block that rolls back are discarded.
 function DB.afterCommit(fn)
+    local depth = Tx.depth()
     if depth == 0 then
         local ok, e = pcall(fn)
         if not ok then LCore.Log.error('db', 'after-commit callback failed: %s', tostring(e)) end
         return
     end
-    local q = afterCommitQueues[depth]
+    local q = afterCommitQueues[depth] or {}
+    afterCommitQueues[depth] = q
     q[#q + 1] = fn
 end
 
 function DB.inTransaction()
-    return depth > 0
+    return Tx.depth() > 0
 end
 
 -- Atomic block. Returns true, fnResult on commit; false, error on rollback.
 -- Do not call Wait() inside: other threads would run statements inside this transaction.
--- VERIFY: relies on VimpDbQuery passing BEGIN/SAVEPOINT/COMMIT through on one connection
--- (the docs state START TRANSACTION maps to BEGIN). tests/test_db.lua checks this in-server.
+-- Levels are numbered across all resources, so savepoint names never clash.
 function DB.transaction(fn, ...)
-    local level = depth + 1
+    local level = Tx.enter()
     local savepoint = 'lcore_sp_' .. level
-    raw(level == 1 and 'BEGIN' or ('SAVEPOINT ' .. savepoint))
-    depth = level
-    afterCommitQueues[level] = {}
+    local began, beginErr = pcall(raw, level == 1 and 'BEGIN' or ('SAVEPOINT ' .. savepoint))
+    if not began then
+        Tx.leave(level, 'rollback')
+        return false, beginErr
+    end
 
     local ok, res = pcall(fn, ...)
-
-    local queued = afterCommitQueues[level]
-    afterCommitQueues[level] = nil
-    depth = level - 1
 
     if ok then
         local committed, commitErr = pcall(raw, level == 1 and 'COMMIT' or ('RELEASE ' .. savepoint))
         if committed then
-            if level == 1 then
-                for _, cb in ipairs(queued) do
-                    local cbOk, cbErr = pcall(cb)
-                    if not cbOk then LCore.Log.error('db', 'after-commit callback failed: %s', tostring(cbErr)) end
-                end
-            else
-                local parent = afterCommitQueues[level - 1]
-                for _, cb in ipairs(queued) do parent[#parent + 1] = cb end
-            end
+            Tx.leave(level, level == 1 and 'commit' or 'release')
             return true, res
         end
         res = commitErr
@@ -155,12 +194,29 @@ function DB.transaction(fn, ...)
         pcall(raw, 'ROLLBACK TO ' .. savepoint)
         pcall(raw, 'RELEASE ' .. savepoint)
     end
+    Tx.leave(level, 'rollback')
     return false, res
 end
 
--- Raise inside a transaction to roll back with a user-facing reason.
+-- Raise inside a transaction to roll back with a user-facing reason. The reason travels as
+-- marked text, because an error crossing into another resource arrives as a string (with
+-- "runtime error:" and a traceback around it), never as the table that was raised.
+local ABORT = '\1lcore-abort\1'
+
 function DB.abort(code, message, details)
-    error({ __lcoreAbort = true, code = code, message = message, details = details }, 0)
+    local ok, body = pcall(json.encode, { code = code, message = message, details = details })
+    if not ok then body = json.encode({ code = code, message = message }) end
+    error(ABORT .. body .. ABORT, 0)
+end
+
+-- Returns {code, message, details} when `e` carries an abort, else nil.
+function DB.parseAbort(e)
+    if type(e) ~= 'string' then return nil end
+    local body = e:match('\1lcore%-abort\1(.-)\1lcore%-abort\1')
+    if not body then return nil end
+    local ok, t = pcall(json.decode, body)
+    if ok and type(t) == 'table' then return t end
+    return nil
 end
 
 -- Unwraps a result inside a transaction, aborting on failure.
@@ -186,8 +242,9 @@ function DB.atomic(fn, ...)
         if LCore.isResult(res) then return res end
         return LCore.ok(res)
     end
-    if type(res) == 'table' and res.__lcoreAbort then
-        return LCore.err(res.code, res.message, res.details)
+    local abort = DB.parseAbort(res)
+    if abort then
+        return LCore.err(abort.code, abort.message, abort.details)
     end
     LCore.Log.error('db', 'transaction failed: %s', tostring(res))
     return LCore.err('internal_error', 'Something went wrong. Please try again.')

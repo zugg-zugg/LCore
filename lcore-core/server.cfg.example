@@ -13,7 +13,17 @@ ensure chat
 # Text-only server: comment out `ensure voice`.
 # lcore-core spawns characters itself: comment out `ensure basic-gamemode`.
 
+ensure lcore-ui
 ensure lcore-core
+# Feature resources; each one waits for lcore-core and for the modules it depends on.
+ensure lcore-economy
+ensure lcore-inventory
+ensure lcore-shops
+ensure lcore-jobs
+ensure lcore-appearance
+ensure lcore-admin
+# Developer tool (the /lab appearance lab): leave it out on a live server.
+#ensure lcore-devtools
 
 # Hide VI:MP's own player list (F3) and connection badge; also comment out `ensure playerlist`.
 setr vimp_ui_players off

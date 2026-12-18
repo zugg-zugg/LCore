@@ -8,10 +8,6 @@ LCore.Modules.register({
     onStart = function()
         local Commands, RPC = LCore.Commands, LCore.RPC
 
-        Commands.player('inventory', { help = 'Open your inventory (or press I)' }, function(src)
-            RPC.push(src, 'ui:panel', { panel = 'inventory' })
-        end)
-
         Commands.player('uisettings', { help = 'Change the look of the interface' }, function(src)
             RPC.push(src, 'ui:panel', { panel = 'settings' })
         end)

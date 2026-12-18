@@ -1,12 +1,15 @@
--- Shops: buy/sell against config/shops.lua. Prices come only from config; the client sends
+-- Shops: buy/sell against config.lua. Prices come only from config; the client sends
 -- a shop id, item and count, and the server computes the total. Payment and item transfer
--- happen in one transaction, so a failure leaves neither money nor items changed.
+-- happen in one transaction across lcore-economy and lcore-inventory, so a failure leaves
+-- neither money nor items changed. Item labels come from lcore-inventory's config.
 
 local DB, U, V = LCore.DB, LCore.Util, LCore.Validate
 local ok, err = LCore.ok, LCore.err
 
 local S = {}
 LCore.Shops = S
+LCore.Economy = LCore.use('lcore-economy')
+LCore.Inventory = LCore.use('lcore-inventory')
 
 local function cfg() return LCore.Config.Shops end
 
@@ -123,7 +126,7 @@ end
 
 LCore.Modules.register({
     name = 'shops',
-    dependsOn = { 'inventory' },
+    dependsOn = { 'economy', 'inventory' },
     onStart = function()
         LCore.RPC.register('shops:open', {
             stage = 'playing', schema = { shopId = { type = 'string', max = 32, optional = true } },

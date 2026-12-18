@@ -1,7 +1,7 @@
 LCore.Tests.suite('economy', function(t)
-    local E, I, S, DB = LCore.Economy, LCore.Inventory, LCore.Shops, LCore.DB
+    local E, DB = LCore.Economy, LCore.DB
+    local cfg = LCore.Config.Economy
     local H = LCore.Tests.helpers
-    local cfg = LCore.Config.Server.economy
 
     local alice = H.makeCharacter()
     local bob = H.makeCharacter()
@@ -104,91 +104,5 @@ LCore.Tests.suite('economy', function(t)
         local res = E.addMoney(bob.characterId, 'cash', 11, 'x')
         cfg.maxBalance = saved
         a.fails(res, 'balance_limit')
-    end)
-
-    t.test('items: add, count, remove, limits', function(a)
-        local id = alice.characterId
-        a.eq(I.count(id, 'bread'), 0)
-        a.eq(a.ok(I.addItem(id, 'bread', 3, 'test')).count, 3)
-        a.eq(a.ok(I.addItem(id, 'bread', 2, 'test')).count, 5)
-        a.eq(I.count(id, 'bread'), 5)
-        a.fails(I.removeItem(id, 'bread', 6, 'test'), 'not_enough_items')
-        a.eq(I.count(id, 'bread'), 5, 'failed removal changed nothing')
-        a.eq(a.ok(I.removeItem(id, 'bread', 5, 'test')).count, 0)
-        a.eq(I.count(id, 'bread'), 0)
-        a.fails(I.addItem(id, 'unicorn', 1, 'test'), 'unknown_item')
-        a.fails(I.addItem(id, 'bread', -1, 'test'), 'invalid_count')
-        a.fails(I.addItem(id, 'phone', 2, 'test'), 'stack_limit')
-        a.fails(I.addItem(999999999, 'bread', 1, 'test'), 'unknown_character')
-    end)
-
-    t.test('items: weight limit', function(a)
-        local inv = LCore.Config.Inventory
-        local saved = inv.maxWeight
-        inv.maxWeight = I.weightOf(alice.characterId) + 2000
-        local res = I.addItem(alice.characterId, 'repairkit', 2, 'test')
-        inv.maxWeight = saved
-        a.fails(res, 'too_heavy')
-    end)
-
-    t.test('items: inventory listing', function(a)
-        I.addItem(bob.characterId, 'water', 2, 'test')
-        local inv = a.ok(I.getInventory(bob.characterId))
-        a.eq(#inv.items, 1)
-        a.eq(inv.items[1].name, 'water')
-        a.eq(inv.items[1].count, 2)
-        a.eq(inv.weight, 1000)
-    end)
-
-    t.test('shop buy charges config price and grants the item', function(a)
-        E.addMoney(alice.characterId, 'cash', 100, 'test:setup')
-        local cash0 = balance(alice).cash
-        local price = LCore.Config.Shops.list.general.items.bread.buy
-        local r = a.ok(S.buy(alice.characterId, 'general', 'bread', 2))
-        a.eq(r.total, price * 2)
-        a.eq(balance(alice).cash, cash0 - price * 2)
-        a.eq(I.count(alice.characterId, 'bread'), 2)
-    end)
-
-    t.test('shop buy with insufficient funds grants nothing', function(a)
-        local cash = balance(bob).cash
-        if cash > 0 then E.removeMoney(bob.characterId, 'cash', cash, 'test:empty') end
-        a.fails(S.buy(bob.characterId, 'general', 'bread', 1), 'insufficient_funds')
-        a.eq(I.count(bob.characterId, 'bread'), 0)
-        a.eq(balance(bob).cash, 0)
-    end)
-
-    t.test('shop buy that cannot be carried refunds nothing because nothing was charged', function(a)
-        E.addMoney(bob.characterId, 'cash', 5000, 'test:setup')
-        local cash0 = balance(bob).cash
-        I.addItem(bob.characterId, 'phone', 1, 'test')
-        a.fails(S.buy(bob.characterId, 'hardware', 'phone', 1), 'stack_limit')
-        a.eq(balance(bob).cash, cash0, 'money untouched when the item step fails')
-    end)
-
-    t.test('shop sell pays config price and removes the item', function(a)
-        local cash0 = balance(alice).cash
-        local price = LCore.Config.Shops.list.general.items.bread.sell
-        local r = a.ok(S.sell(alice.characterId, 'general', 'bread', 2))
-        a.eq(r.total, price * 2)
-        a.eq(balance(alice).cash, cash0 + price * 2)
-        a.eq(I.count(alice.characterId, 'bread'), 0)
-        a.fails(S.sell(alice.characterId, 'general', 'bread', 1), 'not_enough_items')
-        a.fails(S.sell(alice.characterId, 'general', 'coffee', 1), 'not_bought_here')
-        a.fails(S.buy(alice.characterId, 'general', 'lockpick', 1), 'not_sold_here')
-        a.fails(S.buy(alice.characterId, 'nowhere', 'bread', 1), 'unknown_shop')
-    end)
-
-    t.test('jobs: set and get', function(a)
-        local J = LCore.Jobs
-        local info = a.ok(J.getJob(alice.characterId))
-        a.eq(info.job, LCore.Config.Jobs.defaultJob)
-        a.ok(J.setJob(alice.characterId, 'police', 1, 'test'))
-        info = a.ok(J.getJob(alice.characterId))
-        a.eq(info.job, 'police')
-        a.eq(info.gradeLabel, 'Officer')
-        a.fails(J.setJob(alice.characterId, 'pirate', 0, 'test'), 'unknown_job')
-        a.fails(J.setJob(alice.characterId, 'police', 99, 'test'), 'unknown_grade')
-        a.eq(a.ok(J.getJob(alice.characterId)).job, 'police', 'failed setJob left the job alone')
     end)
 end)

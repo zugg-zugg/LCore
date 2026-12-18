@@ -1,4 +1,5 @@
--- Jobs: registry in config/jobs.lua, per-character job + grade, duty state and paychecks.
+-- Jobs: registry in config.lua, per-character job + grade, duty state and paychecks.
+-- Other resources use it through exports['lcore-jobs'] (server/api.lua).
 --
 -- Hooks emitted:
 --   job:changed (characterId, job, grade, oldJob, oldGrade)
@@ -9,6 +10,10 @@ local ok, err = LCore.ok, LCore.err
 
 local J = {}
 LCore.Jobs = J
+LCore.Economy = LCore.use('lcore-economy')
+
+-- Players on duty, by server id. Cleared when their character unloads.
+local duty = {}
 
 local function cfg() return LCore.Config.Jobs end
 
@@ -46,8 +51,8 @@ J.getJob = LCore.guard('jobs', function(characterId)
     if not id or not LCore.Characters.exists(id) then return err('unknown_character', 'Character not found.') end
     J.ensure(id)
     local row = DB.single('SELECT job, grade FROM lcore_jobs_characters WHERE character_id = ?', { id })
-    local s = LCore.Sessions.findByCharacter(id)
-    return ok(describe(row.job, U.toInteger(row.grade) or 0, s and s.onDuty))
+    local src = LCore.core.getPlayerByCharacterId(id)
+    return ok(describe(row.job, U.toInteger(row.grade) or 0, src and duty[src]))
 end)
 
 local function pushHud(src, info)
@@ -69,8 +74,8 @@ function J.setJob(characterId, job, grade, reason)
             LCore.Log.info('jobs', 'character #%d job %s/%d -> %s/%d (%s)', id, oldJob, oldGrade, job, grade, reason or 'unspecified')
             local s = LCore.Sessions.findByCharacter(id)
             if s then
-                if job ~= oldJob then s.onDuty = J.definition(job).defaultDuty == true end
-                pushHud(s.src, describe(job, grade, s.onDuty))
+                if job ~= oldJob then duty[s.src] = J.definition(job).defaultDuty == true end
+                pushHud(s.src, describe(job, grade, duty[s.src]))
             end
             LCore.Hooks.emit('job:changed', id, job, grade, oldJob, oldGrade)
         end)
@@ -84,11 +89,15 @@ function J.setDuty(src, onDuty)
     local info = J.getJob(s.character.id)
     if not info.ok then return info end
     if info.data.isDefault then return err('no_job', 'You have no job to clock in to.') end
-    s.onDuty = onDuty == true
-    info.data.onDuty = s.onDuty
+    duty[src] = onDuty == true
+    info.data.onDuty = duty[src]
     pushHud(src, info.data)
-    LCore.Hooks.emit('job:duty', s.character.id, s.onDuty)
-    return ok({ onDuty = s.onDuty, message = s.onDuty and ('You are now on duty as ' .. info.data.gradeLabel .. '.') or 'You are now off duty.' })
+    LCore.Hooks.emit('job:duty', s.character.id, duty[src])
+    return ok({ onDuty = duty[src], message = duty[src] and ('You are now on duty as ' .. info.data.gradeLabel .. '.') or 'You are now off duty.' })
+end
+
+function J.isOnDuty(src)
+    return duty[tonumber(src)] == true
 end
 
 -- Pays every playing character who is on duty (or whose job is alwaysPaid).
@@ -96,7 +105,7 @@ function J.payAll()
     local paid = 0
     for _, s in ipairs(LCore.Sessions.playing()) do
         local info = J.getJob(s.character.id)
-        if info.ok and info.data.salary > 0 and (s.onDuty or info.data.alwaysPaid) then
+        if info.ok and info.data.salary > 0 and (duty[s.src] or info.data.alwaysPaid) then
             local res = LCore.Economy.addMoney(s.character.id, cfg().payTo, info.data.salary, 'paycheck:' .. info.data.job)
             if res.ok then
                 paid = paid + 1
@@ -134,29 +143,30 @@ LCore.Modules.register({
         Hooks.on('character:loaded', function(src, character)
             local info = J.getJob(character.id)
             if not info.ok then return end
-            local s = LCore.Sessions.get(src)
-            s.onDuty = (J.definition(info.data.job).defaultDuty == true)
-            info.data.onDuty = s.onDuty
+            duty[src] = (J.definition(info.data.job).defaultDuty == true)
+            info.data.onDuty = duty[src]
             pushHud(src, info.data)
         end)
+        Hooks.on('character:unloaded', function(src) duty[src] = nil end)
 
-        LCore.Characters.addSummaryProvider(function(characterId, summary)
+        Hooks.on('character:summary', function(summary, characterId)
             local row = DB.single('SELECT job, grade FROM lcore_jobs_characters WHERE character_id = ?', { characterId })
             local d = describe(row and row.job or cfg().defaultJob, row and U.toInteger(row.grade) or 0, false)
             summary.job = d.label
             summary.jobGrade = d.gradeLabel
+            return summary
         end)
 
         LCore.RPC.register('jobs:get', { stage = 'playing' }, function(_, session)
             return J.getJob(session.character.id)
         end)
 
-        LCore.RPC.register('jobs:toggleDuty', { stage = 'playing', rate = { max = 3, per = 10000 } }, function(src, session)
-            return J.setDuty(src, not session.onDuty)
+        LCore.RPC.register('jobs:toggleDuty', { stage = 'playing', rate = { max = 3, per = 10000 } }, function(src)
+            return J.setDuty(src, not duty[src])
         end)
 
-        LCore.Commands.player('duty', { help = 'Go on or off duty' }, function(src, session)
-            return J.setDuty(src, not session.onDuty)
+        LCore.Commands.player('duty', { help = 'Go on or off duty' }, function(src)
+            return J.setDuty(src, not duty[src])
         end)
 
         LCore.Commands.player('job', { help = 'Show your job' }, function(_, session)

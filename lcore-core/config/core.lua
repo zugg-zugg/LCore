@@ -3,18 +3,11 @@
 LCore.Config.Core = {
     serverName = 'My Roleplay Server',
 
-    -- Switch feature modules on or off (missing = on). accounts and characters are core and
-    -- always run. A module that needs a switched-off one does not start either (see the
-    -- server log). server.cfg can also switch modules off: set lcore_modules_off "shops,jobs"
+    -- Switch modules off by name (missing = on). Each feature runs in its own lcore-* resource,
+    -- so leaving its `ensure` out of server.cfg also switches it off. accounts and characters
+    -- are core and always run. A module that needs a switched-off one does not start either
+    -- (see the server log). server.cfg can also switch modules off: set lcore_modules_off "shops,jobs"
     modules = {
-        economy = true,
-        inventory = true,
-        jobs = true,
-        shops = true,
-        admin = true,
-        ui = true,
-        -- Character looks and the creator (options come from applab until there is a curated list).
-        appearance = true,
         -- Developer tool for the character creator (/lab, needs command.lab). Turn off on a live server.
         applab = true,
     },

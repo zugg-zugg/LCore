@@ -2,8 +2,13 @@
 -- Loaded first on both server and client. Plain Lua 5.4 only (no CfxLua syntax
 -- extensions) so the same files run in the offline test harness.
 
+-- Every lcore-* resource loads this file (as '@lcore-core/shared/lcore.lua'), so LCore exists
+-- once per resource. LCore.resource names the resource it runs in; LCore.isCore is true only
+-- in lcore-core, which owns sessions, accounts, characters, hooks and the RPC dispatcher.
+
 LCore = LCore or {}
-LCore.resource = 'lcore-core'
+LCore.resource = (type(GetCurrentResourceName) == 'function' and GetCurrentResourceName()) or 'lcore-core'
+LCore.isCore = LCore.resource == 'lcore-core'
 LCore.version = '1.0.0'
 LCore.isServer = (type(IsDuplicityVersion) == 'function') and IsDuplicityVersion() == true
 LCore.Config = LCore.Config or {}

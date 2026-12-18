@@ -1,6 +1,6 @@
 -- Character appearance, client side: puts a character's look on at spawn and runs the
--- creator (the web page shows the menu, this file dresses the ped and moves the camera).
--- The server decides what may be saved (server/modules/appearance).
+-- creator (lcore-core's page shows the menu, this file dresses the ped and moves the camera).
+-- The server decides what may be saved (server/module.lua).
 
 local P, RPC, Push, UI = LCoreClient.Platform, LCoreClient.RPC, LCoreClient.Push, LCoreClient.UI
 local Outfit, Camera = LCoreClient.Outfit, LCoreClient.Camera
@@ -47,7 +47,7 @@ local function dress(choices)
     return misfit
 end
 
--- Called by client/main.lua when a character spawns (in a thread, before it is shown).
+-- Runs while lcore-core spawns a character (in a thread, before it is shown).
 function Appearance.applySpawn(model, appearance)
     if not appearance then
         if model then P.setModel(model) end
@@ -120,7 +120,7 @@ function Appearance.open()
     end)
 end
 
-RegisterNUICallback('creator', function(data, cb)
+local function onCreator(data, cb)
     if not editor.open or type(data) ~= 'table' then return cb({ ok = false }) end
     local a = data.action
     if a == 'preview' then
@@ -157,10 +157,34 @@ RegisterNUICallback('creator', function(data, cb)
         return
     end
     cb({ ok = true })
-end)
+end
 
 Push.on('appearance:open', function()
     Appearance.open()
+end)
+
+-- lcore-core's spawn handshake (see its client/main.lua): dress, then say so.
+AddEventHandler('lcore:spawn:dress', function(token, data)
+    CreateThread(function()
+        local ok, e = pcall(Appearance.applySpawn, data.model, data.appearance)
+        if not ok then P.log('dressing failed: ' .. tostring(e)) end
+        TriggerEvent('lcore:spawn:dressed', token)
+    end)
+end)
+
+AddEventHandler('lcore:character:entered', function(data)
+    if data and data.appearance and data.appearance.creator then Appearance.open() end
+end)
+
+-- Registered with lcore-core now and again whenever it restarts (it forgets them).
+local function attach()
+    exports['lcore-core']:claimSpawnDressing()
+    UI.onNui('creator', onCreator)
+end
+
+attach()
+AddEventHandler('onClientResourceStart', function(res)
+    if res == 'lcore-core' then attach() end
 end)
 
 AddEventHandler('onResourceStop', function(res)

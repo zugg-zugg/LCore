@@ -197,7 +197,8 @@ local function itemsInSlot(slot)
     return list
 end
 
--- What the creator may offer until there is a curated list (server/modules/appearance):
+-- What the creator may offer until there is a curated list (lcore-appearance asks through
+-- this resource's exports, server/api.lua):
 -- every dumped model that wore something (people; animals wear nothing), and every item
 -- seen in a slot.
 LCore.AppLab = {}

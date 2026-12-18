@@ -18,11 +18,13 @@
 --
 -- At boot, modules are sorted by dependency, migrated and started in order. A module whose
 -- dependency failed (or is missing, or forms a cycle) is not started; the rest still run.
--- Modules registered after boot (e.g. from another resource via the registerModule export)
--- are migrated and started immediately.
+--
+-- Feature modules live in their own lcore-* resource and register with the same call; there
+-- server/lib/module.lua runs them and reports their state here (Mods.report).
 
 LCore.Modules = {}
 local Mods = LCore.Modules
+local U = LCore.Util
 
 local registry = {}
 local order = {}
@@ -179,6 +181,34 @@ end
 
 function Mods.isStarted(name)
     return registry[name] ~= nil and registry[name].state == 'started'
+end
+
+function Mods.state(name)
+    return registry[name] and registry[name].state or nil
+end
+
+-- A module that runs in another lcore-* resource (server/lib/module.lua there) reports its
+-- state here: core does not start or migrate it, it only lists it and answers moduleState.
+function Mods.report(info, owner)
+    if type(info.name) ~= 'string' or not info.name:match('^[%w_%-]+$') then
+        return LCore.err('invalid_module', 'module needs a name')
+    end
+    local entry = registry[info.name]
+    if entry and not entry.external then
+        return LCore.err('invalid_module', ('module "%s" already runs in lcore-core'):format(info.name))
+    end
+    if not entry then
+        entry = { def = { name = info.name }, external = true }
+        registry[info.name] = entry
+        order[#order + 1] = info.name
+    end
+    local wasStarted = entry.state == 'started'
+    entry.owner = owner
+    entry.state = info.state
+    entry.schemaVersion = U.toInteger(info.schemaVersion) or 0
+    entry.error = info.error
+    if info.state == 'started' and not wasStarted then LCore.Hooks.emit('module:started', info.name) end
+    return LCore.ok()
 end
 
 function Mods.list()

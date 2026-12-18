@@ -32,15 +32,6 @@ LCore.Config.Server = {
         female = nil,
     },
 
-    economy = {
-        startingCash = 500,
-        startingBank = 2500,
-        maxTransaction = 10000000,
-        maxBalance = 2000000000,
-        payRange = 4.0, -- metres for /pay when positions are known
-    },
-
-
     rpc = {
         defaultRate = { max = 10, per = 10000 }, -- requests per window (ms) per player per RPC
     },

@@ -1,18 +1,32 @@
--- Inventory: per-character item counts backed by the item registry in config/items.lua.
--- Add/remove are atomic, weight- and stack-limited, and logged to the shared ledger.
+-- Inventory: per-character item counts backed by the item registry in config.lua.
+-- Add/remove are atomic, weight- and stack-limited, and logged to the economy ledger.
 --
 -- Hook emitted after commit: item:changed (characterId, item, delta, newCount, reason)
+-- Other resources use it through exports['lcore-inventory'] (server/api.lua).
 
 local DB, U, V = LCore.DB, LCore.Util, LCore.Validate
 local ok, err = LCore.ok, LCore.err
 
 local I = {}
 LCore.Inventory = I
+LCore.Economy = LCore.use('lcore-economy')
 
+-- Custom item behaviour, by item: { fn, owner }. A handler from another resource is dropped
+-- when that resource stops (its function reference stops working).
 local usables = {}
 
 local function items() return LCore.Config.Items end
 local function cfg() return LCore.Config.Inventory end
+
+function I.itemName(value)
+    if type(value) ~= 'string' or #value > 32 or not value:match('^[%w_]+$') then
+        return err('invalid_item', 'Invalid item.')
+    end
+    if not items()[value] then
+        return err('unknown_item', ('Unknown item "%s".'):format(value))
+    end
+    return ok(value)
+end
 
 local function resolveCharacter(characterId)
     local id = U.toInteger(characterId)
@@ -74,7 +88,7 @@ end
 function I.addItem(characterId, item, count, reason)
     return DB.atomic(function()
         local id = DB.must(resolveCharacter(characterId))
-        local name = DB.must(V.itemName(item))
+        local name = DB.must(I.itemName(item))
         local n = DB.must(V.count(count, cfg().maxPerOperation))
         return ok({ item = name, count = adjust(id, name, n, reason) })
     end)
@@ -83,7 +97,7 @@ end
 function I.removeItem(characterId, item, count, reason)
     return DB.atomic(function()
         local id = DB.must(resolveCharacter(characterId))
-        local name = DB.must(V.itemName(item))
+        local name = DB.must(I.itemName(item))
         local n = DB.must(V.count(count, cfg().maxPerOperation))
         return ok({ item = name, count = adjust(id, name, -n, reason) })
     end)
@@ -94,7 +108,7 @@ function I.transferItem(fromId, toId, item, count, reason)
         local from = DB.must(resolveCharacter(fromId))
         local to = DB.must(resolveCharacter(toId))
         if from == to then DB.abort('invalid_target', 'Cannot give items to yourself.') end
-        local name = DB.must(V.itemName(item))
+        local name = DB.must(I.itemName(item))
         local n = DB.must(V.count(count, cfg().maxPerOperation))
         adjust(from, name, -n, reason, to)
         adjust(to, name, n, reason, from)
@@ -105,7 +119,7 @@ end
 I.getCount = LCore.guard('inventory', function(characterId, item)
     local r = resolveCharacter(characterId)
     if not r.ok then return r end
-    local name = V.itemName(item)
+    local name = I.itemName(item)
     if not name.ok then return name end
     return ok({ item = name.data, count = countOf(r.data, name.data) })
 end)
@@ -139,19 +153,25 @@ end)
 
 -- Register custom behaviour for an item:  Inventory.registerUsable('phone', function(src, session, def) ... end)
 -- Return a result; consumption is up to the handler.
-function I.registerUsable(item, fn)
-    usables[item] = fn
+function I.registerUsable(item, fn, owner)
+    usables[item] = { fn = fn, owner = owner }
 end
 
+AddEventHandler('onResourceStop', function(res)
+    for item, h in pairs(usables) do
+        if h.owner == res then usables[item] = nil end
+    end
+end)
+
 function I.useItem(src, session, item)
-    local name = V.itemName(item)
+    local name = I.itemName(item)
     if not name.ok then return name end
     local def = items()[name.data]
     if countOf(session.character.id, name.data) < 1 then
         return err('not_enough_items', ("You don't have any %s."):format(def.label))
     end
     local handler = usables[name.data]
-    if handler then return handler(src, session, def) end
+    if handler then return handler.fn(src, session, def) end
     if not def.usable then return err('not_usable', def.label .. ' cannot be used.') end
     if def.consume then
         local res = I.removeItem(session.character.id, name.data, 1, 'used')
@@ -182,6 +202,10 @@ LCore.Modules.register({
     onStart = function()
         LCore.Hooks.on('character:deleting', function(character)
             DB.exec('DELETE FROM lcore_inventory_items WHERE character_id = ?', { character.id })
+        end)
+
+        LCore.Commands.player('inventory', { help = 'Open your inventory (or press I)' }, function(src)
+            LCore.RPC.push(src, 'ui:panel', { panel = 'inventory' })
         end)
 
         LCore.RPC.register('inventory:get', { stage = 'playing' }, function(_, session)

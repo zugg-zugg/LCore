@@ -88,7 +88,8 @@ function M.apply(moduleName, migrations)
                     { moduleName, step.version, step.name, U.now() })
             end)
             if not ok then
-                local cause = type(e) == 'table' and (e.message or e.code) or tostring(e)
+                local abort = DB.parseAbort(e)
+                local cause = abort and (abort.message or abort.code) or tostring(e)
                 return LCore.err('migration_failed',
                     ('%s v%d (%s) failed: %s'):format(moduleName, step.version, step.name, cause),
                     { module = moduleName, version = step.version, from = from, to = current })

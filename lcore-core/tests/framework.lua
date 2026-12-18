@@ -77,8 +77,10 @@ function Hlp.withFastHashing(fn)
 end
 
 -- Creates an account and a character; returns { accountId, username, characterId, character }.
--- Register cleanup with Hlp.destroy(fixture).
+-- Register cleanup with Hlp.destroy(fixture). Other lcore-* resources get both through
+-- lcore-core's test exports (only there while `set lcore_tests 1`).
 function Hlp.makeCharacter(opts)
+    if not LCore.isCore then return exports['lcore-core']:testMakeCharacter(opts) end
     opts = opts or {}
     local fixture = {}
     Hlp.withFastHashing(function()
@@ -103,6 +105,7 @@ end
 
 function Hlp.destroy(fixture)
     if not fixture then return end
+    if not LCore.isCore then return exports['lcore-core']:testDestroy(fixture) end
     if fixture.characterId then
         local ch = LCore.Characters.get(fixture.characterId)
         if ch then
@@ -160,13 +163,33 @@ function T.run(filter, out)
     return summary
 end
 
-if type(RegisterCommand) == 'function' and LCore.isServer then
+local function enabled()
+    return GetConvar('lcore_tests', '0') == '1'
+end
+
+if LCore.isServer and LCore.isCore and type(RegisterCommand) == 'function' then
+    -- Server console: /lcore_test [filter] runs lcore-core's suites, then every other
+    -- lcore-* resource runs its own (each prints its results).
     RegisterCommand('lcore_test', function(src, args)
         if (tonumber(src) or 0) ~= 0 then return end -- server console only
-        if GetConvar('lcore_tests', '0') ~= '1' then
+        if not enabled() then
             LCore.Log.warn('tests', 'Tests write temporary rows to the live database. Add `set lcore_tests 1` to server.cfg on a dev server to enable them.')
             return
         end
-        CreateThread(function() T.run(args and args[1]) end)
+        local filter = args and args[1]
+        CreateThread(function()
+            T.run(filter)
+            TriggerEvent('lcore:tests:run', filter)
+        end)
     end, true)
+
+    if enabled() and exports ~= nil then
+        exports('testMakeCharacter', function(opts) return Hlp.makeCharacter(opts) end)
+        exports('testDestroy', function(fixture) return Hlp.destroy(fixture) end)
+    end
+elseif LCore.isServer and type(AddEventHandler) == 'function' then
+    AddEventHandler('lcore:tests:run', function(filter)
+        if not enabled() or #T.suites == 0 then return end
+        CreateThread(function() T.run(filter) end)
+    end)
 end

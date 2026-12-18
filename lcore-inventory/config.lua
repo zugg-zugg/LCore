@@ -39,4 +39,5 @@ LCore.Config.Items = {
 LCore.Config.Inventory = {
     maxWeight = 25000,      -- grams a character can carry
     maxPerOperation = 1000, -- largest count accepted by one add/remove call
+    key = 'I',              -- default key for the inventory (players can rebind it)
 }

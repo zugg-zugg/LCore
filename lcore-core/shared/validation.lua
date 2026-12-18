@@ -187,13 +187,3 @@ function V.count(value, max)
     end
     return ok(n)
 end
-
-function V.itemName(value)
-    if type(value) ~= 'string' or #value > 32 or not value:match('^[%w_]+$') then
-        return err('invalid_item', 'Invalid item.')
-    end
-    if not LCore.Config.Items[value] then
-        return err('unknown_item', ('Unknown item "%s".'):format(value))
-    end
-    return ok(value)
-end

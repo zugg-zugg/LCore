@@ -63,6 +63,15 @@ local function runServer(target, atStart)
         return who == GetCurrentResourceName(), 'got ' .. tostring(who)
     end)
 
+    -- Informational: LCore never waits inside an export (spawn dressing uses events instead),
+    -- so either answer is fine; this records which one VI:MP gives.
+    check(target, 'an export that waits', function()
+        local ok, r = pcall(function() return A:waits() end)
+        if not ok then return true, 'raises: ' .. tostring(r):sub(1, 80) end
+        if r == 'done' then return true, 'waits and returns (exports may yield)' end
+        return true, 'returns ' .. tostring(r) .. ' (exports cannot wait)'
+    end)
+
     check(target, 'TriggerEvent reaches another resource synchronously', function()
         TriggerEvent('lcore-probe:ping')
         local seen = A:eventSeen()

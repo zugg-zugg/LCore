@@ -1,10 +1,12 @@
-// Offline test runner for lcore-core.
+// Offline test runner for the LCore resources.
 //   cd tools/test-runner && npm install && npm test
-// Loads the resource exactly as its fxmanifest.lua lists it (shared + server scripts) into
-// Lua 5.4, with VI:MP's server API emulated by harness/vimp_stub.lua and VimpDbQuery backed
-// by an in-memory SQLite database. Runs twice: once with keyed rows and server-side
-// coordinates, once with positional rows (rows + cols) and client-reported coordinates only,
-// since VI:MP does not document which row shape it returns.
+// Loads lcore-core and every lcore-* feature resource exactly as their fxmanifest.lua files
+// list them (shared + server scripts, '@resource/file' includes resolved), each with its own
+// globals, into one Lua 5.4. VI:MP's server API is emulated by harness/vimp_stub.lua and
+// VimpDbQuery is backed by one in-memory SQLite database shared by all of them, as in game.
+// Runs twice: once with keyed rows and server-side coordinates, once with positional rows
+// (rows + cols) and client-reported coordinates only, since VI:MP does not document which
+// row shape it returns.
 'use strict';
 
 const fs = require('node:fs');
@@ -13,10 +15,12 @@ const { execFileSync } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 const { LuaFactory } = require('wasmoon');
 
-const RESOURCE = path.resolve(process.argv[2] || path.join(__dirname, '..', '..', 'lcore-core'));
+const ROOT = path.resolve(path.join(__dirname, '..', '..'));
+// Start order, as server.cfg ensures them.
+const RESOURCES = ['lcore-core', 'lcore-economy', 'lcore-inventory', 'lcore-shops', 'lcore-jobs',
+  'lcore-appearance', 'lcore-devtools', 'lcore-admin'];
 const HARNESS = path.join(__dirname, 'harness');
 const read = (p) => fs.readFileSync(p, 'utf8');
-
 function globToRegex(pattern) {
   let re = '';
   for (let i = 0; i < pattern.length; i++) {
@@ -39,21 +43,29 @@ function walk(dir, base = '') {
   return out;
 }
 
-function expand(patterns, allFiles) {
+// Returns [{ rel, file }] in manifest order; '@other/path' reads that resource's file.
+function expand(patterns, allFiles, resDir) {
   const out = [];
   for (const p of patterns) {
-    if (p.startsWith('@')) throw new Error(`cross-resource include not supported offline: ${p}`);
+    if (p.startsWith('@')) {
+      const m = /^@([^/]+)\/(.+)$/.exec(p);
+      const file = m && path.join(ROOT, m[1], m[2]);
+      if (!file || !fs.existsSync(file)) throw new Error(`manifest includes a missing file: ${p}`);
+      out.push({ rel: `${m[1]}/${m[2]}`, file });
+      continue;
+    }
     if (!/[*?]/.test(p)) {
       if (!allFiles.includes(p)) throw new Error(`manifest lists a missing file: ${p}`);
-      out.push(p);
+      out.push({ rel: p, file: path.join(resDir, p) });
       continue;
     }
     const re = globToRegex(p);
     const matches = allFiles.filter((f) => re.test(f)).sort();
     if (!matches.length) throw new Error(`manifest glob matched nothing: ${p}`);
-    out.push(...matches);
+    out.push(...matches.map((f) => ({ rel: f, file: path.join(resDir, f) })));
   }
-  return [...new Set(out)];
+  const seen = new Set();
+  return out.filter((e) => (seen.has(e.file) ? false : seen.add(e.file)));
 }
 
 function sqliteExec(db, sql, paramsJson) {
@@ -73,33 +85,37 @@ function sqliteExec(db, sql, paramsJson) {
   }
 }
 
-async function runMode(mode, manifest, allFiles) {
+async function runMode(mode, resources) {
   const db = new DatabaseSync(':memory:');
   const lua = await new LuaFactory().createEngine();
   try {
     lua.global.set('__sqlite', (sql, p) => sqliteExec(db, sql, p));
-    const load = async (rel, code, fn = 'loadFile') => {
+    const load = async (rel, code, res, fn = 'loadFile') => {
       lua.global.set('__path', rel);
       lua.global.set('__src', code);
-      await lua.doString(`Harness.${fn}(__path, __src)`);
+      lua.global.set('__res', res);
+      await lua.doString(`Harness.${fn}(__path, __src, __res)`);
     };
 
     await lua.doString(read(path.join(HARNESS, 'json.lua')));
     await lua.doString(read(path.join(HARNESS, 'vimp_stub.lua')));
-    await lua.doString(`Harness.dbMode = '${mode.db}'; Harness.setServerCoords(${mode.serverCoords})`);
+    await lua.doString(`Harness.dbMode = '${mode.db}'; Harness.setServerCoords(${mode.serverCoords}); Harness.convars.lcore_tests = '1'`);
 
-    for (const rel of [...expand(manifest.shared, allFiles), ...expand(manifest.server, allFiles)]) {
-      await load(rel, read(path.join(RESOURCE, rel)));
+    for (const r of resources) {
+      await lua.doString(`Harness.newResource('${r.name}')`);
+      for (const e of [...r.shared, ...r.server]) await load(e.rel, read(e.file), r.name);
+      // Client scripts run in the game; here they are only compiled to catch syntax errors.
+      for (const e of r.client) await load(e.rel, read(e.file), r.name, 'compileOnly');
+      if (r.name === 'lcore-core') {
+        await load('harness/net_flow.lua', read(path.join(HARNESS, 'net_flow.lua')), r.name);
+        // Faster hashing for the run; the crypto suite checks real vectors separately.
+        await lua.doString("Harness.env('lcore-core').LCore.Config.Server.accounts.pbkdf2Iterations = 2000");
+      }
+      await lua.doString(`Harness.startResource('${r.name}'); Harness.run(30000, function() local L = Harness.env('${r.name}').LCore return L and L.ready end)`);
     }
-    // Client scripts run in the game; here they are only compiled to catch syntax errors.
-    for (const rel of expand(manifest.client, allFiles)) {
-      await load(rel, read(path.join(RESOURCE, rel)), 'compileOnly');
-    }
-    await load('harness/net_flow.lua', read(path.join(HARNESS, 'net_flow.lua')));
 
-    await lua.doString('Harness.boot()');
     const status = JSON.parse(await lua.doString(
-      "local out = {} for _, m in ipairs(LCore.Modules.list()) do out[#out+1] = m.name .. '=' .. m.state end return json.encode(out)"));
+      "local out = {} for _, m in ipairs(Harness.env('lcore-core').LCore.Modules.list()) do out[#out+1] = m.name .. '=' .. m.state end return json.encode(out)"));
     console.log('  modules: ' + status.join(', '));
     return JSON.parse(await lua.doString('return Harness.runTests()'));
   } finally {
@@ -109,17 +125,29 @@ async function runMode(mode, manifest, allFiles) {
 }
 
 (async () => {
-  const allFiles = walk(RESOURCE);
-  const lua = await new LuaFactory().createEngine();
-  await lua.doString(read(path.join(HARNESS, 'json.lua')));
-  await lua.doString(read(path.join(HARNESS, 'vimp_stub.lua')));
-  lua.global.set('__src', read(path.join(RESOURCE, 'fxmanifest.lua')));
-  const manifest = JSON.parse(await lua.doString('return Harness.parseManifest(__src)'));
-  lua.global.close();
-  for (const f of expand(manifest.files, allFiles)) {
-    if (f.endsWith('.js')) execFileSync(process.execPath, ['--check', path.join(RESOURCE, f)]);
+  const resources = [];
+  for (const name of RESOURCES) {
+    const dir = path.join(ROOT, name);
+    const allFiles = walk(dir);
+    const lua = await new LuaFactory().createEngine();
+    await lua.doString(read(path.join(HARNESS, 'json.lua')));
+    await lua.doString(read(path.join(HARNESS, 'vimp_stub.lua')));
+    lua.global.set('__src', read(path.join(dir, 'fxmanifest.lua')));
+    const manifest = JSON.parse(await lua.doString('return Harness.parseManifest(__src)'));
+    lua.global.close();
+    for (const f of expand(manifest.files, allFiles, dir)) {
+      if (f.file.endsWith('.js')) execFileSync(process.execPath, ['--check', f.file]);
+    }
+    const r = {
+      name,
+      shared: expand(manifest.shared, allFiles, dir),
+      server: expand(manifest.server, allFiles, dir),
+      client: expand(manifest.client, allFiles, dir),
+    };
+    if (manifest.meta.name !== name) throw new Error(`${name}: fxmanifest name is ${manifest.meta.name}`);
+    console.log(`${name}: manifest ok (${r.shared.length} shared, ${r.server.length} server, ${r.client.length} client)`);
+    resources.push(r);
   }
-  console.log(`manifest ok: ${manifest.shared.length} shared, ${manifest.server.length} server, ${manifest.client.length} client entries, ${manifest.files.length} files`);
 
   const modes = [
     { name: 'keyed rows + server coords', db: 'keyed', serverCoords: true },
@@ -128,7 +156,7 @@ async function runMode(mode, manifest, allFiles) {
   let failed = 0;
   for (const mode of modes) {
     console.log(`\n=== ${mode.name} ===`);
-    const s = await runMode(mode, manifest, allFiles);
+    const s = await runMode(mode, resources);
     failed += s.failed + s.harnessErrors;
     if (s.harnessErrors) console.log(`  ${s.harnessErrors} unexpected runtime error(s) in handlers/threads`);
     for (const f of s.failures) console.log('  FAILED: ' + f);

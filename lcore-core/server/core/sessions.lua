@@ -1,8 +1,9 @@
 -- Server-side session per connected player. The client never writes any of this.
 --
 -- Stages: 'auth' (login screen) -> 'select' (character select) -> 'playing'.
--- Session fields: src, license, name, stage, accountId, username, character, onDuty,
--- lastPosition, characterLoadedAt, failedLogins.
+-- Session fields: src, license, name, stage, accountId, username, character,
+-- lastPosition, characterLoadedAt, failedLogins. Modules in other resources keep their own
+-- per-player state (keyed by src) and clear it on character:unloaded.
 
 LCore.Sessions = {}
 local S = LCore.Sessions
@@ -86,11 +87,11 @@ end
 function S.publicView(s)
     return {
         src = s.src,
+        name = s.name,
         stage = s.stage,
         accountId = s.accountId,
         username = s.username,
         character = s.character and U.deepCopy(s.character) or nil,
-        onDuty = s.onDuty == true,
     }
 end
 

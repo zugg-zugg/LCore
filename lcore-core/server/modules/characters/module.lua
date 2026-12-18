@@ -6,7 +6,8 @@
 --   character:creating     (character)           inside the create transaction
 --   character:created      (character)           after commit
 --   character:loaded       (src, character)
---   character:spawning     (src, character, spawn)  add fields to the client's spawn message
+--   character:spawn        filter (spawn, src, character)  return the client's spawn message with fields added
+--   character:summary      filter (summary, characterId)   return the select-screen card with fields added
 --   character:unloaded     (src, character, reason)
 --   character:deleting     (character)           inside the delete transaction
 --   character:deleted      (characterId, accountId)
@@ -16,8 +17,6 @@ local ok, err = LCore.ok, LCore.err
 
 local C = {}
 LCore.Characters = C
-
-local summaryProviders = {}
 
 local function coreCfg() return LCore.Config.Core.characters end
 local function serverCfg() return LCore.Config.Server end
@@ -55,11 +54,6 @@ local function publicCharacter(ch)
 end
 C.publicCharacter = publicCharacter
 
--- Other modules add fields to the character select cards (cash, job, ...):
---   Characters.addSummaryProvider(function(characterId, summary) summary.cash = 10 end)
-function C.addSummaryProvider(fn)
-    summaryProviders[#summaryProviders + 1] = fn
-end
 
 function C.get(characterId)
     local id = U.toInteger(characterId)
@@ -82,12 +76,8 @@ function C.listForAccount(accountId)
     local list = {}
     for _, row in ipairs(rows) do
         local ch = fromRow(row)
-        local summary = publicCharacter(ch)
-        for _, provider in ipairs(summaryProviders) do
-            local okP, e = pcall(provider, ch.id, summary)
-            if not okP then LCore.Log.error('characters', 'summary provider failed: %s', tostring(e)) end
-        end
-        list[#list + 1] = summary
+        -- Other modules add fields to the select cards (cash, job, ...) with this filter.
+        list[#list + 1] = LCore.Hooks.filter('character:summary', publicCharacter(ch), ch.id)
     end
     return list
 end
@@ -223,7 +213,7 @@ C.select = LCore.guard('characters', function(src, session, characterId)
         character = publicCharacter(ch),
     }
     -- Modules may add to what the client gets (appearance adds the look).
-    LCore.Hooks.emit('character:spawning', src, ch, spawn)
+    spawn = LCore.Hooks.filter('character:spawn', spawn, src, ch)
     LCore.RPC.push(src, 'character:spawn', spawn)
     return ok(publicCharacter(ch))
 end)
@@ -237,7 +227,6 @@ function C.unload(src, session, reason)
     LCore.Hooks.emit('character:unloaded', src, ch, reason)
     session.character = nil
     session.lastPosition = nil
-    session.onDuty = nil
     if reason == 'switch' then
         LCore.Platform.setDisplayName(src, '')
         LCore.Platform.setState(src, 'lcore:character', nil)

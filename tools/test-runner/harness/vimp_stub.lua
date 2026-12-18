@@ -1,8 +1,13 @@
 -- Emulation of the VI:MP server runtime used by the offline test runner.
--- Only what lcore-core uses is emulated, following VI:MP's documented behaviour:
+-- Only what the lcore-* resources use is emulated, following VI:MP's documented behaviour:
 -- events with `source`, net events, commands with ACE-restricted flag, routing buckets,
--- display names, exports, a cooperative thread scheduler with virtual time, and
--- VimpDbQuery backed by a real SQLite database (node:sqlite, via __sqlite()).
+-- display names, a cooperative thread scheduler with virtual time, and VimpDbQuery backed
+-- by a real SQLite database (node:sqlite, via __sqlite()).
+--
+-- Resources: each one gets its own globals (an environment over this file's), as each has
+-- its own Lua state in VI:MP. Exports and function references between resources behave as
+-- the in-game probe (tools/probe) found: tables arrive as copies, errors arrive as text,
+-- GetInvokingResource names the caller, and the called code may not Wait().
 
 Harness = {
     now = 0,
@@ -27,13 +32,21 @@ local H = Harness
 
 local threads = {}
 
+-- H.current is the resource whose code is running; threads and event handlers remember theirs.
 function CreateThread(fn)
-    threads[#threads + 1] = { co = coroutine.create(fn), wake = H.now }
+    threads[#threads + 1] = { co = coroutine.create(fn), wake = H.now, owner = H.current }
 end
 CreateThreadNow = CreateThread
 
+-- > 0 while code runs inside a call from another resource (export or function reference).
+H.crossDepth = 0
+local rawIsYieldable = coroutine.isyieldable
+coroutine.isyieldable = function() return H.crossDepth == 0 and rawIsYieldable() end
+
 function Wait(ms)
-    if not coroutine.isyieldable() then error('Wait() called outside a thread', 2) end
+    -- In game such a Wait makes the export return nil (probed); here it is an error, so it shows.
+    if H.crossDepth > 0 then error('Wait() inside a call from another resource: VI:MP exports cannot wait', 2) end
+    if not rawIsYieldable() then error('Wait() called outside a thread', 2) end
     coroutine.yield(ms or 0)
 end
 
@@ -58,7 +71,10 @@ local function step()
     for _, t in ipairs(list) do
         if t.wake <= H.now then
             ran = true
+            local prev = H.current
+            H.current = t.owner
             local ok, res = coroutine.resume(t.co)
+            H.current = prev
             if not ok then
                 H.errors = H.errors + 1
                 print('[harness] thread error: ' .. tostring(res))
@@ -124,14 +140,14 @@ local cancelFlag = false
 
 function AddEventHandler(name, fn)
     eventHandlers[name] = eventHandlers[name] or {}
-    table.insert(eventHandlers[name], fn)
+    table.insert(eventHandlers[name], { fn = fn, owner = H.current })
     return { name = name, fn = fn }
 end
 
 function RemoveEventHandler(cookie)
     local list = eventHandlers[cookie.name] or {}
-    for i, fn in ipairs(list) do
-        if fn == cookie.fn then table.remove(list, i) return end
+    for i, h in ipairs(list) do
+        if h.fn == cookie.fn then table.remove(list, i) return end
     end
 end
 
@@ -145,13 +161,15 @@ function CancelEvent() cancelFlag = true end
 -- Fires an event with `source` set; returns true if a handler cancelled it.
 function H.fire(name, src, ...)
     local cancelled = false
-    for _, fn in ipairs(eventHandlers[name] or {}) do
-        local previous = source
+    for _, h in ipairs(eventHandlers[name] or {}) do
+        local previous, prevCurrent = source, H.current
         source = src
+        H.current = h.owner
         cancelFlag = false
-        local ok, e = pcall(fn, ...)
+        local ok, e = pcall(h.fn, ...)
         if cancelFlag then cancelled = true end
         source = previous
+        H.current = prevCurrent
         if not ok then
             H.errors = H.errors + 1
             print(('[harness] handler for %s failed: %s'):format(name, tostring(e)))
@@ -272,7 +290,7 @@ end
 -- Commands, convars, resources --------------------------------------------
 
 function RegisterCommand(name, fn, restricted)
-    H.commands[name] = { fn = fn, restricted = restricted == true }
+    H.commands[name] = { fn = fn, restricted = restricted == true, owner = H.current }
 end
 
 -- Runs a command line as player `src` (0 = console), honouring the restricted flag.
@@ -286,12 +304,15 @@ function H.command(src, line)
     local args = {}
     for word in line:gmatch('%S+') do args[#args + 1] = word end
     table.remove(args, 1)
+    local prev = H.current
+    H.current = c.owner
     c.fn(src, args, line:gsub('^/', ''))
+    H.current = prev
     return true
 end
 
 function GetConvar(name, default) return H.convars[name] or default end
-function GetCurrentResourceName() return 'lcore-core' end
+function GetCurrentResourceName() return 'harness' end
 
 -- Resource files, kept in memory.
 H.files = {}
@@ -303,8 +324,99 @@ end
 function GetInvokingResource() return H.invoker end
 function IsDuplicityVersion() return true end
 
--- Callable table, like VI:MP's (and FiveM's) exports.
-exports = setmetatable({}, { __call = function(_, name, fn) H.exports[name] = fn end })
+-- Resources -----------------------------------------------------------------
+
+H.resources = {}
+H.resourceOrder = {}
+
+function GetResourceState(name)
+    local r = H.resources[name]
+    if not r then return 'missing' end
+    return r.started and 'started' or 'starting'
+end
+
+local crossCall
+
+-- Copies a value across resources: tables are copied, functions become references that
+-- run as calls into `owner`.
+local function crossCopy(v, owner, seen)
+    local t = type(v)
+    if t == 'function' then
+        return function(...) return crossCall(owner, 'function reference', v, ...) end
+    end
+    if t ~= 'table' then return v end
+    seen = seen or {}
+    if seen[v] then return seen[v] end
+    local out = {}
+    seen[v] = out
+    for k, x in pairs(v) do out[crossCopy(k, owner, seen)] = crossCopy(x, owner, seen) end
+    return out
+end
+
+local function packCopy(owner, ...)
+    local p = table.pack(...)
+    for i = 1, p.n do p[i] = crossCopy(p[i], owner) end
+    return p
+end
+
+-- Runs fn (owned by `target`) for the current resource: copied arguments, the caller as
+-- GetInvokingResource, no waiting, and errors raised again as text.
+crossCall = function(target, what, fn, ...)
+    local caller = H.current
+    local args = packCopy(caller, ...)
+    local prevInvoker, prevCurrent = H.invoker, H.current
+    H.invoker, H.current = caller, target
+    H.crossDepth = H.crossDepth + 1
+    local r = table.pack(pcall(fn, table.unpack(args, 1, args.n)))
+    H.crossDepth = H.crossDepth - 1
+    H.invoker, H.current = prevInvoker, prevCurrent
+    if not r[1] then
+        error(('An error occurred while calling %s in resource `%s`:\n%s'):format(what, tostring(target), tostring(r[2])), 0)
+    end
+    local out = packCopy(target, table.unpack(r, 2, r.n))
+    return table.unpack(out, 1, out.n)
+end
+
+local function exportsFor(res)
+    return setmetatable({}, {
+        __call = function(_, name, fn) res.exports[name] = fn end,
+        __index = function(_, targetName)
+            return setmetatable({}, {
+                __index = function(_, fnName)
+                    return function(_, ...)
+                        local target = H.resources[targetName]
+                        local fn = target and target.started ~= nil and target.exports[fnName]
+                        if not fn then
+                            error(('No such export %s in resource %s'):format(tostring(fnName), tostring(targetName)), 2)
+                        end
+                        return crossCall(targetName, 'export `' .. fnName .. '`', fn, ...)
+                    end
+                end,
+            })
+        end,
+    })
+end
+
+-- A resource's own globals; everything else comes from this file's.
+function H.newResource(name)
+    local res = { name = name, exports = {}, started = false }
+    local env = setmetatable({}, { __index = _G })
+    env.GetCurrentResourceName = function() return name end
+    env.exports = exportsFor(res)
+    res.env = env
+    H.resources[name] = res
+    H.resourceOrder[#H.resourceOrder + 1] = name
+    return res
+end
+
+-- Marks a resource started and tells every resource, as VI:MP does.
+function H.startResource(name)
+    H.resources[name].started = true
+    H.fire('onResourceStart', '', name)
+end
+
+-- The environment of a resource, for harness code that needs its LCore.
+function H.env(name) return H.resources[name].env end
 
 -- Database ----------------------------------------------------------------
 
@@ -347,10 +459,14 @@ function H.parseManifest(src)
     return json.encode(m)
 end
 
-function H.loadFile(path, code)
-    local fn, e = load(code, '@' .. path, 't')
+function H.loadFile(path, code, resName)
+    local env = resName and H.resources[resName].env or _G
+    local fn, e = load(code, '@' .. path, 't', env)
     if not fn then error(e, 0) end
+    local prev = H.current
+    H.current = resName
     fn()
+    H.current = prev
 end
 
 function H.compileOnly(path, code)
@@ -394,20 +510,26 @@ function H.chatLines(src)
     return out
 end
 
-function H.boot()
-    -- Faster hashing for the run; the crypto suite checks real vectors separately.
-    LCore.Config.Server.accounts.pbkdf2Iterations = 2000
-    H.fire('onResourceStart', '', 'lcore-core')
-    H.run(0)
-end
-
+-- Runs every resource's suites, core first, each in a thread of that resource.
 function H.runTests()
-    local summary
-    CreateThread(function()
-        summary = LCore.Tests.run(nil, function(line) print(line) end)
-    end)
-    H.run(10 ^ 12, function() return summary ~= nil end)
-    summary = summary or { passed = 0, failed = 1, failures = { 'test thread did not finish' } }
-    summary.harnessErrors = H.errors
-    return json.encode(summary)
+    local total = { passed = 0, failed = 0, failures = {} }
+    for _, name in ipairs(H.resourceOrder) do
+        local LC = H.resources[name].env.LCore
+        if LC and LC.Tests and #LC.Tests.suites > 0 then
+            print('== ' .. name)
+            local summary
+            H.current = name
+            CreateThread(function()
+                summary = LC.Tests.run(nil, function(line) print(line) end)
+            end)
+            H.run(10 ^ 12, function() return summary ~= nil end)
+            H.current = nil
+            summary = summary or { passed = 0, failed = 1, failures = { name .. ': test thread did not finish' } }
+            total.passed = total.passed + summary.passed
+            total.failed = total.failed + summary.failed
+            for _, f in ipairs(summary.failures) do total.failures[#total.failures + 1] = name .. ': ' .. f end
+        end
+    end
+    total.harnessErrors = H.errors
+    return json.encode(total)
 end

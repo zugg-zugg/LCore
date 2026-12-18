@@ -64,3 +64,9 @@ exports('eventSeen', function()
 end)
 
 exports('noop', function() return 1 end)
+
+-- Waits inside the export: the split assumes the caller gets nothing back (dashing notes say so).
+exports('waits', function()
+    Wait(50)
+    return 'done'
+end)

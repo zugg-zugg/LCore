@@ -17,6 +17,17 @@ local function boot()
 end
 LCore._boot = boot
 
+-- Framework status: every module, in lcore-core or in its own lcore-* resource.
+LCore.Commands.admin('lcore', { help = 'Framework status' }, function(src)
+    local C = LCore.Commands
+    C.reply(src, ('lcore-core v%s - %d session(s), %d playing'):format(LCore.version, #LCore.Sessions.all(), #LCore.Sessions.playing()))
+    for _, m in ipairs(LCore.Modules.list()) do
+        C.reply(src, ('  %-10s %-8s schema v%d%s%s'):format(m.name, m.state, m.schemaVersion,
+            m.owner and (' [' .. m.owner .. ']') or '', m.error and (' - ' .. m.error) or ''))
+    end
+    return LCore.ok()
+end)
+
 -- Lets the client ask where it is in the flow (on first load or after a UI reload).
 LCore.RPC.register('session:ready', { stage = 'any', rate = { max = 5, per = 10000 } }, function(_, session)
     if not LCore.ready then return LCore.err('not_ready', 'Server is starting, please wait.') end

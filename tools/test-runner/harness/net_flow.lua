@@ -1,9 +1,12 @@
--- End-to-end flow through the network layer, as a client would drive it.
--- Only runs in the offline harness (it needs simulated players).
+-- End-to-end flow through the network layer, as a client would drive it, across every
+-- lcore-* resource. Runs in lcore-core; reaches the others through their exports, and reads
+-- their config through Harness.env. Only runs in the offline harness (simulated players).
 
 LCore.Tests.suite('net flow (harness)', function(t)
     local H, U = Harness, LCore.Util
     local letters = LCore.Tests.helpers.letters
+    local function cfgOf(res) return H.env(res).LCore.Config end
+    local economy, inventory, jobs = exports['lcore-economy'], exports['lcore-inventory'], exports['lcore-jobs']
     local username = 'flow_' .. letters(8)
     local password = 'Flow1234pass'
     local first, last = 'Flo' .. letters(5), 'Walker'
@@ -46,7 +49,7 @@ LCore.Tests.suite('net flow (harness)', function(t)
         charId = res.character.id
         a.eq(res.character.fullName, first .. ' ' .. last)
         local card = res.screen.characters[1]
-        a.eq(card.cash, LCore.Config.Server.economy.startingCash)
+        a.eq(card.cash, cfgOf('lcore-economy').Economy.startingCash)
         a.eq(card.job, 'Unemployed')
     end)
 
@@ -73,7 +76,7 @@ LCore.Tests.suite('net flow (harness)', function(t)
         local hud = H.pushes(1, 'hud:update')
         a.truthy(#hud >= 2, 'hud updates pushed')
         local bal = a.ok(H.rpc(1, 'economy:balance', {}))
-        a.eq(bal.cash, LCore.Config.Server.economy.startingCash)
+        a.eq(bal.cash, cfgOf('lcore-economy').Economy.startingCash)
     end)
 
     t.test('the same account cannot be used twice', function(a)
@@ -117,7 +120,7 @@ LCore.Tests.suite('net flow (harness)', function(t)
     end
 
     t.test('shops require being at the shop and charge config prices', function(a)
-        local shop = LCore.Config.Shops.list.general
+        local shop = cfgOf('lcore-shops').Shops.list.general
         local savedCoords = shop.coords
         shop.coords = { x = 500.0, y = 500.0, z = 10.0 }
         t.cleanup(function() shop.coords = savedCoords end)
@@ -166,29 +169,29 @@ LCore.Tests.suite('net flow (harness)', function(t)
     t.test('using a consumable removes it and emotes in chat', function(a)
         H.clearEvents()
         a.ok(H.rpc(1, 'inventory:use', { item = 'bread' }))
-        a.eq(LCore.Inventory.count(charId, 'bread'), 1)
+        a.eq(inventory:count(charId, 'bread'), 1)
         local lines = H.chatLines(1)
         a.truthy(lines[#lines] and lines[#lines]:find('eats a piece of bread', 1, true), 'emote line')
     end)
 
     t.test('admin commands need ACE; console is always allowed', function(a)
-        local before = a.ok(LCore.Economy.getBalance(charId)).cash
+        local before = a.ok(economy:getBalance(charId)).cash
         local okRun, why = H.command(1, 'givemoney 1 cash 100')
         a.falsy(okRun, 'platform refused restricted command')
         a.eq(why, 'denied')
         H.aces[1] = { ['command.givemoney'] = true }
         H.command(1, 'givemoney 1 cash 100')
         Wait(10)
-        a.eq(a.ok(LCore.Economy.getBalance(charId)).cash, before + 100)
+        a.eq(a.ok(economy:getBalance(charId)).cash, before + 100)
         H.command(0, 'givemoney c' .. charId .. ' bank 50')
         H.command(0, 'giveitem 1 water 2')
         H.command(0, 'setjob 1 police 1')
         Wait(10)
-        a.eq(LCore.Inventory.count(charId, 'water'), 2)
-        a.eq(a.ok(LCore.Jobs.getJob(charId)).job, 'police')
+        a.eq(inventory:count(charId, 'water'), 2)
+        a.eq(a.ok(jobs:getJob(charId)).job, 'police')
         H.command(0, 'givemoney 1 cash -5')
         Wait(10)
-        a.eq(a.ok(LCore.Economy.getBalance(charId)).cash, before + 100, 'negative amount rejected')
+        a.eq(a.ok(economy:getBalance(charId)).cash, before + 100, 'negative amount rejected')
     end)
 
     t.test('appearance lab records models and outfits, admin only', function(a)
@@ -236,13 +239,13 @@ LCore.Tests.suite('net flow (harness)', function(t)
         a.truthy(#opened.people > 0, 'people offered')
         for _, p in ipairs(opened.people) do
             local entry
-            for _, e in ipairs(LCore.People) do if e.key == p.key then entry = e end end
+            for _, e in ipairs(H.env('lcore-appearance').LCore.People) do if e.key == p.key then entry = e end end
             a.eq(entry.sex, sex, 'only people of the character\'s sex')
         end
         local person = opened.people[2].key
         a.eq(opened.current.model, opened.people[1].key, 'a new look starts as the first person')
         local otherSex
-        for _, e in ipairs(LCore.People) do if e.sex ~= sex then otherSex = e.key break end end
+        for _, e in ipairs(H.env('lcore-appearance').LCore.People) do if e.sex ~= sex then otherSex = e.key break end end
 
         a.fails(H.rpc(1, 'appearance:save', { model = person, choices = json.encode({ ['864B03AE'] = 0x33333333 }) }), 'bad_item')
         a.fails(H.rpc(1, 'appearance:save', { model = person, choices = json.encode({ ['864B03AE'] = 0 }) }), 'required')
@@ -254,7 +257,7 @@ LCore.Tests.suite('net flow (harness)', function(t)
             choices = json.encode({ ['864B03AE'] = 0x11111111, ['9925C067'] = 0 }) }))
         a.eq(H.buckets[1], LCore.Config.Server.spawn.bucket or 0, 'back in the world')
 
-        local look = LCore.Appearance.get(charId)
+        local look = exports['lcore-appearance']:getLook(charId)
         a.eq(look.model, person)
         a.eq(look.choices[0x864B03AE], 0x11111111)
         a.eq(look.choices[0x9925C067], 0)
@@ -268,26 +271,23 @@ LCore.Tests.suite('net flow (harness)', function(t)
         local again = a.ok(H.rpc(1, 'appearance:open', {}))
         a.eq(again.current.model, person, 'the creator starts from the saved look')
         a.ok(H.rpc(1, 'appearance:save', { model = again.current.model, choices = json.encode({ ['864B03AE'] = 0x11111111 }) }))
-        local locked = {}
-        LCore.Hooks.emit('character:spawning', 1, { id = charId }, locked)
+        local locked = LCore.Hooks.filter('character:spawn', {}, 1, { id = charId })
         a.eq(locked.model, person, 'spawns as the chosen person')
         a.eq(locked.appearance.choices['864B03AE'], 0x11111111)
         a.falsy(locked.appearance.creator, 'a locked look spawns without the creator')
-        local fresh = {}
-        LCore.Hooks.emit('character:spawning', 1, { id = 999999 }, fresh)
+        local fresh = LCore.Hooks.filter('character:spawn', {}, 1, { id = 999999 })
         a.truthy(fresh.appearance.creator, 'a character without a look gets the creator')
-        LCore.Sessions.get(1).appearanceEditing = nil
     end)
 
     t.test('paychecks pay on-duty characters only', function(a)
-        local salary = LCore.Jobs.gradeOf('police', 1).salary
-        local bank0 = a.ok(LCore.Economy.getBalance(charId)).bank
-        Wait(LCore.Config.Jobs.paycheckMinutes * 60000 + 1000)
-        a.eq(a.ok(LCore.Economy.getBalance(charId)).bank, bank0, 'off duty: not paid')
+        local salary = H.env('lcore-jobs').LCore.Jobs.gradeOf('police', 1).salary
+        local bank0 = a.ok(economy:getBalance(charId)).bank
+        Wait(cfgOf('lcore-jobs').Jobs.paycheckMinutes * 60000 + 1000)
+        a.eq(a.ok(economy:getBalance(charId)).bank, bank0, 'off duty: not paid')
         local duty = a.ok(H.rpc(1, 'jobs:toggleDuty', {}))
         a.truthy(duty.onDuty)
-        Wait(LCore.Config.Jobs.paycheckMinutes * 60000 + 1000)
-        a.eq(a.ok(LCore.Economy.getBalance(charId)).bank, bank0 + salary, 'on duty: paid once')
+        Wait(cfgOf('lcore-jobs').Jobs.paycheckMinutes * 60000 + 1000)
+        a.eq(a.ok(economy:getBalance(charId)).bank, bank0 + salary, 'on duty: paid once')
     end)
 
     t.test('switching character saves and returns to select', function(a)
@@ -322,28 +322,25 @@ LCore.Tests.suite('net flow (harness)', function(t)
     end)
 
     t.test('other resources can use the exported API', function(a)
-        local api = H.exports
-        a.eq(api.getCharacterId(1), charId)
-        a.eq(api.getCharacter(1).fullName, first .. ' ' .. last)
-        local r = api.addMoney(charId, 'bank', 5, 'external:test')
-        a.truthy(r.ok)
-        H.invoker = 'housing'
-        local seen
-        api.on('money:changed', function(id, _, delta) seen = { id = id, delta = delta } end)
-        api.registerModule({
-            name = 'housing_test',
-            dependsOn = { 'economy' },
-            migrations = { { version = 1, up = 'CREATE TABLE IF NOT EXISTS housing_test_props (id INTEGER PRIMARY KEY)' } },
-        })
-        H.invoker = nil
+        local core = exports['lcore-core']
+        a.eq(core:getCharacterId(1), charId)
+        a.eq(core:getCharacter(1).fullName, first .. ' ' .. last)
+        a.truthy(economy:addMoney(charId, 'bank', 5, 'external:test').ok)
+        -- A resource outside LCore: a hook and a module report, both gone when it stops.
+        H.newResource('housing')
+        H.loadFile('housing/server.lua', [[
+            exports['lcore-core']:on('money:changed', function(id, _, delta) Seen = { id = id, delta = delta } end)
+            exports['lcore-core']:reportModule({ name = 'housing_test', state = 'started' })
+        ]], 'housing')
+        H.startResource('housing')
         a.truthy(LCore.Modules.isStarted('housing_test'))
-        api.addMoney(charId, 'cash', 7, 'external:test')
-        a.eq(seen and seen.delta, 7)
+        economy:addMoney(charId, 'cash', 7, 'external:test')
+        a.eq(H.env('housing').Seen and H.env('housing').Seen.delta, 7)
         H.fire('onResourceStop', '', 'housing')
         a.falsy(LCore.Modules.isStarted('housing_test'), 'module removed with its resource')
-        seen = nil
-        api.addMoney(charId, 'cash', 1, 'external:test')
-        a.eq(seen, nil, 'hook removed with its resource')
+        H.env('housing').Seen = nil
+        economy:addMoney(charId, 'cash', 1, 'external:test')
+        a.eq(H.env('housing').Seen, nil, 'hook removed with its resource')
     end)
 
     t.test('resource stop saves every session', function(a)
