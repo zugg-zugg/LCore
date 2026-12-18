@@ -11,12 +11,18 @@
 
   <!-- Full-screen flow: login, character select, character creation, spawning -->
   <section id="screen" class="hidden">
+    <div class="screen-glow" aria-hidden="true"></div>
     <div class="brand">
+      <img id="brand-logo" class="brand-logo hidden" alt="">
       <h1 id="brand-title"></h1>
-      <p id="brand-tagline" class="muted"></p>
+      <div class="brand-stripes" aria-hidden="true"><i></i><i></i><i></i></div>
+      <p id="brand-kicker" class="brand-kicker"></p>
+      <p id="brand-tagline" class="brand-tagline muted"></p>
+      <p id="brand-intro" class="brand-intro"></p>
     </div>
 
-    <div id="view-auth" class="view card narrow">
+    <div id="view-auth" class="view card narrow auth-card">
+      <h2 id="auth-heading" class="auth-heading">Welcome back</h2>
       <div class="tabs" role="tablist">
         <button type="button" class="tab active" data-tab="login">Log in</button>
         <button type="button" class="tab" data-tab="register">Create account</button>
@@ -26,18 +32,27 @@
           <span>Username</span>
           <input id="auth-username" name="username" maxlength="20" spellcheck="false">
         </label>
-        <label class="field">
-          <span>Password</span>
-          <input id="auth-password" name="password" type="password" maxlength="72">
-        </label>
+        <div class="field">
+          <label for="auth-password">Password</label>
+          <div class="pw">
+            <input id="auth-password" name="password" type="password" maxlength="72">
+            <button type="button" class="pw-toggle" id="auth-reveal" aria-label="Show password" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+        </div>
         <label class="field register-only">
           <span>Confirm password</span>
           <input id="auth-confirm" name="confirm" type="password" maxlength="72">
         </label>
         <p class="hint register-only" id="auth-rules"></p>
+        <label class="check hidden" id="auth-remember-row">
+          <input type="checkbox" id="auth-remember"> Remember username
+        </label>
         <p id="auth-msg" class="msg" role="alert"></p>
         <button id="auth-submit" class="btn primary block" type="submit">Log in</button>
       </form>
+      <p class="auth-switch" id="auth-switch"></p>
     </div>
 
     <div id="view-select" class="view wide">
@@ -97,6 +112,36 @@
     </div>
 
     <p id="brand-footer" class="muted footer"></p>
+  </section>
+
+  <!-- Character appearance creator: the menu on the left, the game shows the character -->
+  <section id="creator" class="hidden">
+    <div id="cr-drag" class="cr-drag" title="Drag to rotate, scroll to zoom"></div>
+    <div class="cr-panel">
+      <nav id="cr-rail" class="cr-rail"></nav>
+      <div class="cr-main">
+        <header class="cr-head">
+          <div>
+            <small class="cr-kicker" id="cr-kicker">Appearance</small>
+            <h2 id="cr-title"></h2>
+          </div>
+          <button type="button" class="btn ghost small" id="cr-shuffle" title="Random choices in this section">Shuffle</button>
+        </header>
+        <div id="cr-body" class="cr-body"></div>
+      </div>
+    </div>
+    <div class="cr-actions">
+      <span id="cr-busy" class="cr-busy hidden"><i class="spinner small"></i>Dressing&hellip;</span>
+      <button type="button" class="btn ghost" id="cr-undo" title="Ctrl+Z">Undo</button>
+      <button type="button" class="btn ghost" id="cr-redo" title="Ctrl+Y">Redo</button>
+      <button type="button" class="btn primary" id="cr-finish">Finish</button>
+    </div>
+    <div class="cr-view">
+      <div class="segmented" id="cr-cams"></div>
+      <label class="cr-zoom">Zoom <input type="range" id="cr-zoom" min="0.5" max="2" step="0.05" value="1"></label>
+      <button type="button" class="btn ghost small" id="cr-reset-view">Reset view</button>
+    </div>
+    <p class="cr-hint muted" id="cr-hint">Drag to rotate &middot; Scroll to zoom &middot; Ctrl+Z to undo</p>
   </section>
 
   <!-- Side panel while playing: inventory, shop, settings -->

@@ -9,14 +9,15 @@ The server is authoritative for everything. The client only displays information
 1. [Install and run locally](#install-and-run-locally)
 2. [Architecture](#architecture)
 3. [Player flow](#player-flow)
-4. [Configuration](#configuration)
-5. [Adding a module](#adding-a-module)
-6. [Public API](#public-api)
-7. [Events and hooks](#events-and-hooks)
-8. [Commands](#commands)
-9. [Security model](#security-model)
-10. [Tests](#tests)
-11. [VERIFY list](#verify-list)
+4. [Appearance](#appearance)
+5. [Configuration](#configuration)
+6. [Adding a module](#adding-a-module)
+7. [Public API](#public-api)
+8. [Events and hooks](#events-and-hooks)
+9. [Commands](#commands)
+10. [Security model](#security-model)
+11. [Tests](#tests)
+12. [VERIFY list](#verify-list)
 
 ## Install and run locally
 
@@ -81,12 +82,24 @@ Core owns `mymod_schema_migrations`. All tables have a `mymod_` prefix because e
 2. **Login or register.** The web UI sends `auth:login` or `auth:register`. The server hashes with PBKDF2-SHA256, checks lockouts, and refuses an account that is already online.
 3. **Character select.** Cards show each character's name, age, sex, job, cash, bank, backstory and when they last played. From here the player can play, delete (by typing the full name) or create a character, within `maxPerAccount`.
 4. **Create.** The player enters first name, last name, age, sex and backstory. The server validates, normalises names to title case and enforces uniqueness of the full name.
-5. **Play.** The player moves to bucket 0. Their display name becomes the character's name, they spawn at their saved position or the default spawn, and the HUD appears.
-6. **Switch or leave.** `/switchchar`, a disconnect or a resource stop saves position and playtime and runs cleanup hooks.
+5. **Appearance.** A character without a saved look gets the creator on first spawn, in a private bucket: a base person (face, skin and build come with the ped model), then hair, eyes, clothes and accessories on top. Saving locks the look; staff reopen it with `/resetlook`. See [Appearance](#appearance).
+6. **Play.** The player moves to bucket 0. Their display name becomes the character's name, they spawn at their saved position or the default spawn, and the HUD appears.
+7. **Switch or leave.** `/switchchar`, a disconnect or a resource stop saves position and playtime and runs cleanup hooks.
 
 **Why a web UI.** Login and character creation need free-text input (names, passwords, a long backstory). VI:MP prompts and `DrawVimpText`/`DrawVimpRect` cannot take typed input. The web UI also makes the whole look configurable through CSS variables.
 
 To style it without the game, open `web/index.html` in a browser. It runs on mock data.
+
+## Appearance
+
+GTA VI dresses a person in MetaPed items, one per slot. The face, skin, teeth and body belong to the ped model and break when moved to another person, so the creator picks a **person** first. **Hair style, hair colour, facial hair, eyes, top, trousers, shoes, hat, glasses and necklace** are chosen on top (slot ids in `config/appearance.lua`, found with the appearance lab).
+
+- `server/modules/appearance` stores the look in `mymod_appearance` (person, a choice per slot, locked), checks every choice, and adds it to the spawn message through the `character:spawning` hook.
+- `client/appearance.lua` puts the look on at spawn and runs the creator. `client/outfit.lua` holds the shared outfit and camera helpers.
+- **People** come from `data/people.lua`: 401 adult GTA VI models with sex, age and build (names from Kerosene, MIT; nudist models left out). The creator offers those of the character's sex, with Age and Build filters. Remove models that dress badly.
+- Until there is a curated item list, the creator offers every item the **appearance lab** has recorded, minus items only ever seen on the other sex (`server/modules/applab`, `/lab`, developer only). On a new server, collect them first: `/lab dump` near people.
+- Without a scripted camera, dragging in the creator turns the character instead.
+- An item that does not fit the chosen body is not put on; the creator says so.
 
 ## Configuration
 
@@ -97,6 +110,7 @@ To style it without the game, open `web/index.html` in a browser. It runs on moc
 | `config/items.lua` | Item registry (label, weight, max stack, usable/consume, use text) and carry weight |
 | `config/jobs.lua` | Jobs, grades, salaries, paycheck interval, default duty |
 | `config/shops.lua` | Shops, coordinates, radius, buy/sell prices, payment account |
+| `config/appearance.lua` | Creator sections and their game slots, which are optional, lock after creation, camera presets |
 | `config/server.lua` | Server-only: password hashing, login limits, spawn point, isolation bucket, ped models, starting money, chat ranges, RPC rate limit, autosave |
 
 If `allowPlayerCustomization` is on, players can change UI scale, HUD corner, HUD visibility and accent colour with `/uisettings`. These settings are stored on the player's own machine.
@@ -194,6 +208,7 @@ Internal services include:
 | `character:creating` / `character:deleting` | character | Inside the transaction; raising aborts it |
 | `character:created` / `character:deleted` | character / id, accountId | After commit |
 | `character:loaded` / `character:unloaded` | src, character (, reason) | Select / switch, drop, stop |
+| `character:spawning` | src, character, spawn | Before the spawn message goes out; add fields to `spawn` |
 | `money:changed` | charId, account, delta, newBalance, reason | After commit |
 | `item:changed` | charId, item, delta, newCount, reason | After commit |
 | `job:changed` | charId, job, grade, oldJob, oldGrade | After commit |
@@ -207,6 +222,7 @@ Internal services include:
 
 **RPC names.**
 - Auth: `session:ready`, `auth:login`, `auth:register`, `auth:logout`, `auth:changePassword`.
+- Appearance: `appearance:open`, `appearance:save`.
 - Characters: `characters:list`, `characters:create`, `characters:delete`, `characters:select`, `characters:switch`, `characters:position`.
 - Economy, inventory, shops, jobs: `economy:balance`, `inventory:get`, `inventory:use`, `inventory:discard`, `shops:open`, `shops:buy`, `shops:sell`, `jobs:get`, `jobs:toggleDuty`.
 
@@ -228,6 +244,8 @@ Internal services include:
 | `listchars` | `[username]`: online players, or every character of an account |
 | `resetpassword` | `<username> <newPassword>` |
 | `unlockaccount` | `<username>` |
+| `resetlook` | `<target>`: unlock a character's appearance and open the creator (on their next spawn if offline) |
+| `lab` | Appearance lab, developer only: `/lab help` |
 | `mymod` | Module status and schema versions |
 | `mymod_test` | Console only, needs `set mymod_tests 1`: runs the test suite in-server |
 

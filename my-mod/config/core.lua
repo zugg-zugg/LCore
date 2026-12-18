@@ -14,6 +14,10 @@ MyMod.Config.Core = {
         shops = true,
         admin = true,
         ui = true,
+        -- Character looks and the creator (options come from applab until there is a curated list).
+        appearance = true,
+        -- Developer tool for the character creator (/lab, needs command.lab). Turn off on a live server.
+        applab = true,
     },
 
     characters = {

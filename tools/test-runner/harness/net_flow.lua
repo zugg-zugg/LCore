@@ -206,6 +206,94 @@ MyMod.Tests.suite('net flow (harness)', function(t)
         a.eq(a.ok(MyMod.Economy.getBalance(charId)).cash, before + 100, 'negative amount rejected')
     end)
 
+    t.test('appearance lab records models and outfits, admin only', function(a)
+        H.fire('entityModelChanged', '', 77, 0, 3, '0x00000000AABBCCDD', '0x0000000000000000')
+        H.fire('entityModelChanged', '', 78, 0, 2, '0x1111111111111111', '0x0000000000000000') -- a car: ignored
+        local worn = json.encode({ { hash = 0x1A6F9D53, variant = 2, category = 7 }, { hash = 0x0FB7213C, variant = 0, category = 3 } })
+        local report = { kind = 'outfit', model = '0x00000000AABBCCDD', data = worn }
+        H.aces[1] = {}
+        a.fails(H.rpc(1, 'applab:report', report), 'forbidden')
+        H.aces[1] = { ['command.lab'] = true }
+        a.ok(H.rpc(1, 'applab:report', report))
+        H.clearEvents()
+        H.command(1, 'lab status')
+        Wait(10)
+        local lines = table.concat(H.chatLines(1), '\n')
+        a.truthy(lines:find('1 models (1 dumped), 2 distinct items', 1, true), lines)
+        H.command(1, 'lab swap 1A6F9D53')
+        Wait(10)
+        local push = H.pushes(1, 'applab:outfit')[1]
+        a.eq(push and push.category, 7)
+        H.command(1, 'lab save')
+        Wait(10)
+        local saved = json.decode(MyMod.DB.value('SELECT data FROM mymod_applab WHERE name = ?', { 'catalogue.json' }, 'data'))
+        a.eq(#saved.items, 2)
+        a.eq(saved.items[1].hex, '0FB7213C')
+    end)
+
+    t.test('appearance: creator opens for a new look, validates, then locks', function(a)
+        H.clearEvents()
+        -- The lab supplies the options: one person wearing a hair style and a hat.
+        local worn = json.encode({
+            { hash = 0x11111111, variant = 0, category = 0, slot = 0x864B03AE },
+            { hash = 0x22222222, variant = 0, category = 0, slot = 0x9925C067 },
+        })
+        a.ok(H.rpc(1, 'applab:report', { kind = 'outfit', model = '0x00000000AABBCC01', data = worn }))
+
+        local opened = a.ok(H.rpc(1, 'appearance:open', {}))
+        a.eq(H.buckets[1], MyMod.Config.Server.isolationBucketBase + 1, 'private while creating')
+        local hair
+        for _, sec in ipairs(opened.sections) do
+            for _, sl in ipairs(sec.slots) do if sl.slot == '864B03AE' then hair = sl end end
+        end
+        a.truthy(hair, 'hair slot offered')
+        local sex = MyMod.Characters.get(charId).sex
+        a.truthy(#opened.people > 0, 'people offered')
+        for _, p in ipairs(opened.people) do
+            local entry
+            for _, e in ipairs(MyMod.People) do if e.key == p.key then entry = e end end
+            a.eq(entry.sex, sex, 'only people of the character\'s sex')
+        end
+        local person = opened.people[2].key
+        a.eq(opened.current.model, opened.people[1].key, 'a new look starts as the first person')
+        local otherSex
+        for _, e in ipairs(MyMod.People) do if e.sex ~= sex then otherSex = e.key break end end
+
+        a.fails(H.rpc(1, 'appearance:save', { model = person, choices = json.encode({ ['864B03AE'] = 0x33333333 }) }), 'bad_item')
+        a.fails(H.rpc(1, 'appearance:save', { model = person, choices = json.encode({ ['864B03AE'] = 0 }) }), 'required')
+        a.fails(H.rpc(1, 'appearance:save', { model = '0x1234567812345678', choices = '{}' }), 'bad_model')
+        a.fails(H.rpc(1, 'appearance:save', { model = otherSex, choices = '{}' }), 'bad_model')
+        a.fails(H.rpc(1, 'appearance:save', { choices = '{}' }), 'bad_model')
+        Wait(10000) -- past the save rate limit (5 a player per 10 s)
+        a.ok(H.rpc(1, 'appearance:save', { model = person:lower(),
+            choices = json.encode({ ['864B03AE'] = 0x11111111, ['9925C067'] = 0 }) }))
+        a.eq(H.buckets[1], MyMod.Config.Server.spawn.bucket or 0, 'back in the world')
+
+        local look = MyMod.Appearance.get(charId)
+        a.eq(look.model, person)
+        a.eq(look.choices[0x864B03AE], 0x11111111)
+        a.eq(look.choices[0x9925C067], 0)
+        a.truthy(look.locked)
+        a.fails(H.rpc(1, 'appearance:open', {}), 'locked')
+        a.fails(H.rpc(1, 'appearance:save', { choices = '{}' }), 'locked')
+
+        H.command(0, 'resetlook 1')
+        Wait(10000) -- past the save rate limit
+        a.eq(#H.pushes(1, 'appearance:open'), 1, 'staff reopened the creator')
+        local again = a.ok(H.rpc(1, 'appearance:open', {}))
+        a.eq(again.current.model, person, 'the creator starts from the saved look')
+        a.ok(H.rpc(1, 'appearance:save', { model = again.current.model, choices = json.encode({ ['864B03AE'] = 0x11111111 }) }))
+        local locked = {}
+        MyMod.Hooks.emit('character:spawning', 1, { id = charId }, locked)
+        a.eq(locked.model, person, 'spawns as the chosen person')
+        a.eq(locked.appearance.choices['864B03AE'], 0x11111111)
+        a.falsy(locked.appearance.creator, 'a locked look spawns without the creator')
+        local fresh = {}
+        MyMod.Hooks.emit('character:spawning', 1, { id = 999999 }, fresh)
+        a.truthy(fresh.appearance.creator, 'a character without a look gets the creator')
+        MyMod.Sessions.get(1).appearanceEditing = nil
+    end)
+
     t.test('paychecks pay on-duty characters only', function(a)
         local salary = MyMod.Jobs.gradeOf('police', 1).salary
         local bank0 = a.ok(MyMod.Economy.getBalance(charId)).bank
