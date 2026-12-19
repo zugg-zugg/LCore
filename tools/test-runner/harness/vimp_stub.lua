@@ -338,11 +338,12 @@ end
 local crossCall
 
 -- Copies a value across resources: tables are copied, functions become references that
--- run as calls into `owner`.
+-- run as calls into `owner`. As on VI:MP 0.3.5, a reference is a callable table, not a
+-- function, so code that only accepts type 'function' fails here as it does in game.
 local function crossCopy(v, owner, seen)
     local t = type(v)
     if t == 'function' then
-        return function(...) return crossCall(owner, 'function reference', v, ...) end
+        return setmetatable({}, { __call = function(_, ...) return crossCall(owner, 'function reference', v, ...) end })
     end
     if t ~= 'table' then return v end
     seen = seen or {}
