@@ -13,6 +13,12 @@ adapted with his permission:
                           look also styles the login and character screens
                           and LCore RPChat)
   dashing_characters  -> lcore-core, lcore-appearance
+                         (nationality, height and weight, descriptions and
+                          distinguishing marks, /examine, staff approval,
+                          /changechar, per-character data, character session
+                          ids, the staff identity API, downed/dead/respawn
+                          and /revive, saved health; the body and creator
+                          lists in lcore-appearance)
   dashing_inventory   -> lcore-inventory
   dashing_admin       -> lcore-admin
 

@@ -142,6 +142,99 @@ function V.backstory(value)
     return ok(s)
 end
 
+-- Identity details, descriptions and attributes (from Dashing's dashing_characters, used
+-- with his permission). Each follows LCore.Config.Core.characters; a part that is switched
+-- off validates to nil.
+
+local function charCfg() return LCore.Config.Core.characters end
+local function partOn(part) return type(part) == 'table' and part.enabled ~= false end
+
+-- One line (newlines become spaces) or, with keepNewlines, a block of text. nil and '' are ''.
+function V.text(value, max, keepNewlines, field, label)
+    if value == nil then value = '' end
+    if type(value) ~= 'string' then
+        return err('invalid_text', ('%s must be text.'):format(label), { field = field })
+    end
+    local s = value:gsub('%^%d', '')
+    if keepNewlines then
+        s = s:gsub('\r\n?', '\n'):gsub('[%z\1-\9\11-\31\127]', '')
+        s = U.trim(s):gsub('\n\n\n+', '\n\n')
+    else
+        s = U.collapseSpaces(U.trim((s:gsub('[%z\1-\31\127]', ' '))))
+    end
+    local length = utf8.len(s)
+    if not length then
+        return err('invalid_text', ('%s contains invalid characters.'):format(label), { field = field })
+    end
+    if length > max then
+        return err('invalid_text', ('%s can be at most %d characters (currently %d).'):format(label, max, length), { field = field })
+    end
+    return ok(s)
+end
+
+function V.nationality(value)
+    local c = charCfg().nationality
+    if not partOn(c) then return ok(nil) end
+    if (value == nil or value == '') and not c.required then return ok(nil) end
+    if type(value) == 'string' then
+        for _, option in ipairs(c.options) do
+            if option == value then return ok(value) end
+        end
+    end
+    return err('invalid_nationality', 'Please choose a nationality.', { field = 'nationality' })
+end
+
+-- height or weight: a whole number in the configured range.
+function V.measure(key, value)
+    local c = charCfg()[key]
+    if not partOn(c) then return ok(nil) end
+    -- Left out (an older client, another resource): the configured default.
+    if value == nil then return ok(c.default) end
+    local n = U.toInteger(value)
+    if n == nil or n < c.min or n > c.max then
+        local label = key == 'height' and 'Height' or 'Weight'
+        return err('invalid_' .. key, ('%s must be a whole number from %d to %d %s.'):format(label, c.min, c.max, c.unit), { field = key })
+    end
+    return ok(n)
+end
+
+function V.description(key, value)
+    local c = charCfg()[key]
+    if not partOn(c) then return ok(nil) end
+    local label = key == 'shortDescription' and 'Short description' or 'Description'
+    return V.text(value, c.max, key == 'longDescription', key, label)
+end
+
+-- A list of { kind, location?, text, visible? }. Rows with no text are dropped.
+function V.attributes(list)
+    local c = charCfg().attributes
+    if not partOn(c) or list == nil then return ok({}) end
+    if type(list) ~= 'table' then
+        return err('invalid_attributes', 'Attributes must be a list.', { field = 'attributes' })
+    end
+    local out = {}
+    for _, at in ipairs(U.isArray(list) and list or {}) do
+        if type(at) ~= 'table' then
+            return err('invalid_attributes', 'Each attribute needs a kind and a text.', { field = 'attributes' })
+        end
+        local text = V.text(at.text, c.textMax, false, 'attributes', 'An attribute')
+        if not text.ok then return text end
+        local loc = V.text(at.location, c.locationMax, false, 'attributes', 'Where it is')
+        if not loc.ok then return loc end
+        if text.data ~= '' then
+            if not U.contains(c.kinds, at.kind) then
+                return err('invalid_attributes', 'Choose a kind for each attribute.', { field = 'attributes' })
+            end
+            out[#out + 1] = { kind = at.kind, location = loc.data, text = text.data, visible = at.visible ~= false }
+        end
+    end
+    if #out > c.max then
+        return err('invalid_attributes', ('At most %d attributes.'):format(c.max), { field = 'attributes' })
+    end
+    return ok(out)
+end
+
+-- Everything the creator sends. Parts that are switched off are left out.
 function V.character(input)
     if type(input) ~= 'table' then
         return err('invalid_payload', 'Character details are missing.')
@@ -152,17 +245,28 @@ function V.character(input)
     if not age.ok then return age end
     local sex = V.sex(input.sex)
     if not sex.ok then return sex end
-    local story = V.backstory(input.backstory)
-    if not story.ok then return story end
-    return ok({
+    local out = {
         firstName = name.data.firstName,
         lastName = name.data.lastName,
         fullName = name.data.fullName,
         key = name.data.key,
         age = age.data,
         sex = sex.data,
-        backstory = story.data,
-    })
+    }
+    local checks = {
+        { 'nationality', V.nationality(input.nationality) },
+        { 'height', V.measure('height', input.height) },
+        { 'weight', V.measure('weight', input.weight) },
+        { 'shortDescription', V.description('shortDescription', input.shortDescription) },
+        { 'longDescription', V.description('longDescription', input.longDescription) },
+        { 'attributes', V.attributes(input.attributes) },
+        { 'backstory', V.backstory(input.backstory) },
+    }
+    for _, c in ipairs(checks) do
+        if not c[2].ok then return c[2] end
+        out[c[1]] = c[2].data
+    end
+    return ok(out)
 end
 
 -- Positive whole amount of money, capped.

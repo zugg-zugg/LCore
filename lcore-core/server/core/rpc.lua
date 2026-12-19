@@ -159,6 +159,13 @@ local function applySchema(schema, payload)
         elseif rule.type == 'boolean' then
             if type(v) ~= 'boolean' then return nil, field .. ' must be true or false' end
             clean[field] = v
+        elseif rule.type == 'list' then
+            -- A list of plain values or objects; the handler checks each entry.
+            if type(v) ~= 'table' then return nil, field .. ' must be a list' end
+            local n = 0
+            for _ in pairs(v) do n = n + 1 end
+            if rule.max and n > rule.max then return nil, field .. ' has too many entries' end
+            clean[field] = v
         else
             return nil, field .. ' has an unsupported type'
         end

@@ -72,5 +72,6 @@ AddEventHandler('onResourceStop', function(resource)
         LCore.RPC.dropAskOwner(resource)
         if LCore.Actions then LCore.Actions.removeOwner(resource) end
         LCore.Modules.removeOwner(resource)
+        if LCore.Characters.unregisterMetaOwner then LCore.Characters.unregisterMetaOwner(resource) end
     end
 end)

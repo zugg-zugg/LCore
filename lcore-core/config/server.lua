@@ -92,6 +92,9 @@ LCore.Config.Server = {
         cancelCommand = 'cancel',     -- false removes /cancel
     },
 
+    -- Per-character data for other resources (LCore.Characters.setMeta / exports setMeta).
+    characterMeta = { maxBytes = 16384, maxValueBytes = 4096, flushMs = 5000, warnUnregistered = true },
+
     -- Script teleports (VI:MP 0.3.5+ reports fast movement as suspicious).
     movement = { teleportGraceMs = 15000, logSeconds = 60 },
 

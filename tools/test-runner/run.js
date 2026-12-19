@@ -109,6 +109,7 @@ async function runMode(mode, resources) {
       if (r.name === 'lcore-core') {
         // utils_flow first: net_flow ends by stopping lcore-core.
         await load('harness/utils_flow.lua', read(path.join(HARNESS, 'utils_flow.lua')), r.name);
+        await load('harness/characters_flow.lua', read(path.join(HARNESS, 'characters_flow.lua')), r.name);
         await load('harness/net_flow.lua', read(path.join(HARNESS, 'net_flow.lua')), r.name);
         // Faster hashing for the run; the crypto suite checks real vectors separately.
         await lua.doString("Harness.env('lcore-core').LCore.Config.Server.accounts.pbkdf2Iterations = 2000");
