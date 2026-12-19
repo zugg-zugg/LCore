@@ -1,0 +1,6 @@
+**Summary:** <1-2 lines>
+**Why:** <what it unblocks / why now>
+**Must have**
+- <requirement>
+**Acceptance:** <how we know it works>
+**Links:** <docs, related posts, screenshots>

@@ -1,0 +1,15 @@
+LCore credits
+
+Large parts of LCore are being ported from Dashing's VI:MP resources, used and
+adapted with his permission:
+
+  dashing_utils       -> lcore-core, lcore-ui, lcore-devtools
+                         (commands, callbacks, roles, hooks, migrations, logs,
+                          timed actions, notifications, interaction points,
+                          the shared UI kit and the light/dark theme switch)
+  dashing_characters  -> lcore-core, lcore-appearance
+  dashing_inventory   -> lcore-inventory
+  dashing_admin       -> lcore-admin
+
+Each ported file names the dashing resource it comes from in its header.
+Thanks, Dashing.

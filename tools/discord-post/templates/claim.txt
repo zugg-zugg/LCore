@@ -1,0 +1,6 @@
+**Taking this.**
+**Intent & approach:** <what you plan to do and how>
+**Scope:** in: <...> / out: <...>
+**Branch:** `mod/<name>`
+**Rough ETA:** <...>
+**Questions:** <anything you need answered>

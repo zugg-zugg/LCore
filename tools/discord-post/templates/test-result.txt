@@ -1,0 +1,4 @@
+**Server & build:** <testbed / VPS, commit>
+**Steps:** <what you did>
+**Result:** pass / fail
+<logs or screenshots>
