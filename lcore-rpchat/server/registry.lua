@@ -104,7 +104,7 @@ end
 -- Transforms and kinds ---------------------------------------------------------------
 
 function Reg.addTransform(name, fn)
-    if type(name) ~= 'string' or type(fn) ~= 'function' then return false, 'addTransform(name, fn)' end
+    if type(name) ~= 'string' or (type(fn) ~= 'function' and type(fn) ~= 'table') then return false, 'addTransform(name, fn)' end
     transforms[name] = fn
     return true
 end
@@ -133,7 +133,7 @@ end
 --   afk(src, isAfk)
 
 function Reg.on(event, fn, owner)
-    if type(event) ~= 'string' or type(fn) ~= 'function' then return nil end
+    if type(event) ~= 'string' or (type(fn) ~= 'function' and type(fn) ~= 'table') then return nil end
     nextHookId = nextHookId + 1
     hooks[event] = hooks[event] or {}
     table.insert(hooks[event], { id = nextHookId, fn = fn, owner = owner })

@@ -43,7 +43,8 @@ local buckets = {}
 local inflight = {}
 
 function R.register(name, opts, fn)
-    assert(type(name) == 'string' and type(fn) == 'function', 'RPC.register(name, opts, fn)')
+    -- A function from another resource arrives as a callable table on newer VI:MP builds.
+    assert(type(name) == 'string' and (type(fn) == 'function' or type(fn) == 'table'), 'RPC.register(name, opts, fn)')
     opts = opts or {}
     handlers[name] = {
         fn = fn,

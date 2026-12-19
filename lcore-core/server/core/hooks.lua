@@ -19,7 +19,8 @@ local handlers = {}
 local nextId = 0
 
 function H.on(name, fn, priority, owner)
-    assert(type(name) == 'string' and type(fn) == 'function', 'Hooks.on(name, fn)')
+    -- A function from another resource arrives as a callable table on newer VI:MP builds.
+    assert(type(name) == 'string' and (type(fn) == 'function' or type(fn) == 'table'), 'Hooks.on(name, fn)')
     nextId = nextId + 1
     local list = handlers[name] or {}
     handlers[name] = list
