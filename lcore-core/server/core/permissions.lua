@@ -44,6 +44,10 @@ if not LCore.isCore then
         local ok, res = pcall(function() return core():getStaffRole(src) end)
         return ok and res or nil
     end
+    function Perm.roleHas(key, perm)
+        local ok, res = pcall(function() return core():roleHasPermission(key, perm) end)
+        return ok and res == true
+    end
     function Perm.listRoles()
         local ok, res = pcall(function() return core():listStaffRoles() end)
         return ok and res or {}
@@ -199,6 +203,37 @@ else
             LCore.Log.warn('roles', 'permission %s is in neither roles.grants nor roles.restricted; checking it as a plain ACE', perm)
         end
         return LCore.Platform.isAceAllowed(src, perm)
+    end
+end
+
+-- What a role allows without a player (the web panel acts as a staff member's role):
+-- the role's own and included permissions, and restricted ones it holds directly. Plain ACEs
+-- outside the role lists are not known here, so they are refused.
+if Perm.roleHas == nil then
+    function Perm.roleHas(key, perm)
+        if type(key) ~= 'string' or type(perm) ~= 'string' then return false end
+        local roles = (LCore.Config.Server.roles or {}).list or {}
+        local known = false
+        for _, r in ipairs(roles) do if r.key == key then known = true end end
+        if not known then return false end
+        local restricted = ((LCore.Config.Server.roles or {}).restricted or {})[perm]
+        if restricted then return restricted[key] == true end
+        local set, todo = {}, { key }
+        while #todo > 0 do
+            local k = table.remove(todo)
+            if not set[k] then
+                set[k] = true
+                for _, r in ipairs(roles) do
+                    if r.key == k then for _, inc in ipairs(r.includes or {}) do todo[#todo + 1] = inc end end
+                end
+            end
+        end
+        for k in pairs(set) do
+            for _, p in ipairs(((LCore.Config.Server.roles or {}).grants or {})[k] or {}) do
+                if p == perm then return true end
+            end
+        end
+        return false
     end
 end
 

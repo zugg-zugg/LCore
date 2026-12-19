@@ -32,11 +32,38 @@ function A.displayName(src)
     return char or (s and s.username) or player
 end
 
+-- Who is acting: a player (src), the console (0) or a staff member on the web panel (a table
+-- from A.webActor). Functions here take any of them where they take `src`.
+function A.isActor(v) return type(v) == 'table' and v.isActor == true end
+
 function A.actor(src)
-    if not src or src == 0 then return { src = 0, account = nil, name = 'Console' } end
+    if A.isActor(src) then return src end
+    if not src or src == 0 then
+        return { isActor = true, src = 0, account = nil, name = 'Console', label = 'console', via = 'console' }
+    end
     local s = sessionOf(src)
-    return { src = src, account = s and s.accountId or nil, license = LCore.Platform.getLicense(src),
-        name = (s and s.username) or LCore.Platform.getName(src) or ('#' .. src) }
+    local name = (s and s.username) or LCore.Platform.getName(src) or ('#' .. src)
+    return { isActor = true, src = src, account = s and s.accountId or nil, license = LCore.Platform.getLicense(src),
+        name = name, label = (LCore.Platform.getName(src) or '?') .. '#' .. src, via = 'game' }
+end
+
+-- A staff member acting from the web panel: no player, the permissions of their role.
+-- The panel has checked who they are; `role` is a key from Config.Server.roles.list.
+function A.webActor(spec)
+    spec = type(spec) == 'table' and spec or {}
+    local level = 0
+    for _, r in ipairs(LCore.Permissions.listRoles() or {}) do
+        if r.key == spec.role then level = r.level or 0 end
+    end
+    local name = tostring(spec.name or 'web'):sub(1, 64)
+    return { isActor = true, web = true, src = nil, account = U.toInteger(spec.account), name = name,
+        role = spec.role, level = level, label = 'web:' .. name, via = 'web' }
+end
+
+-- The player behind an actor (0 for the console), or nil on the web panel.
+function A.srcOf(who)
+    if A.isActor(who) then return who.src end
+    return tonumber(who) or 0
 end
 
 function A.online(src)
@@ -86,10 +113,18 @@ function A.resolve(input)
     return offlineAccount(row)
 end
 
+local function levelOf(who)
+    if A.isActor(who) then
+        if who.web then return who.level or 0 end
+        who = who.src
+    end
+    if not who or who == 0 then return math.huge end
+    return LCore.Permissions.staffLevel(who) or 0
+end
+
 function A.outranks(src, target)
-    if not src or src == 0 then return true end
     if not target or not target.src then return true end
-    return (LCore.Permissions.staffLevel(src) or 0) > (LCore.Permissions.staffLevel(target.src) or 0)
+    return levelOf(src) > (LCore.Permissions.staffLevel(target.src) or 0)
 end
 
 function A.staffRole(src)
@@ -97,7 +132,11 @@ function A.staffRole(src)
 end
 
 function A.can(src, perm)
-    return LCore.Permissions.has(src, perm)
+    if A.isActor(src) then
+        if src.web then return LCore.Permissions.roleHas(src.role, perm) end
+        src = src.src
+    end
+    return LCore.Permissions.has(src or 0, perm)
 end
 
 function A.text(value, max)
@@ -127,11 +166,13 @@ function A.formatDate(t)
 end
 
 function A.say(src, text)
+    src = A.srcOf(src)
     if not src or src == 0 then return LCore.Log.info('admin', '%s', text) end
     LCore.Platform.chat(src, text)
 end
 
 function A.reply(src, text, kind)
+    src = A.srcOf(src)
     if not src or src == 0 then return LCore.Log.info('admin', '%s', text) end
     LCore.Notify.tip(src, text, kind or 'info')
 end
@@ -145,6 +186,7 @@ function A.staffOnline(perm)
 end
 
 function A.tellStaff(perm, text, except)
+    except = A.srcOf(except)
     for _, s in ipairs(A.staffOnline(perm)) do
         if s ~= except then A.say(s, text) end
     end
@@ -155,4 +197,25 @@ function A.ownerWhere(t, alias)
     local p = alias and (alias .. '.') or ''
     if t.account then return p .. 'account_id = ?', { t.account } end
     return p .. 'license = ?', { t.license or '' }
+end
+
+-- One log line per staff action, in the standard fields (lcore-core logs module):
+--   actor ('console', name#src or web:name), actorAccount, via ('game'|'console'|'web'),
+--   target (character acted on), targetAccount, targetName, targetSrc, reason, ok, error,
+-- plus the action's own fields (ban, seconds, ticket, op, page, item, count...). Every
+-- category is admin:<action>, so the admin:* policy (severity, retention) covers them all.
+function A.log(action, who, t, fields)
+    local actor = A.actor(who)
+    local data = {}
+    for k, v in pairs(fields or {}) do data[k] = v end
+    data.actor, data.actorAccount, data.via = actor.label, actor.account, actor.via
+    if not actor.src or actor.src == 0 then data.accountId = data.accountId or actor.account end
+    if t then
+        data.target = data.target or t.characterId
+        data.targetAccount = data.targetAccount or t.account
+        data.targetName = data.targetName or t.name or t.username
+        data.targetSrc = data.targetSrc or t.src
+    end
+    local src = actor.src ~= 0 and actor.src or nil
+    LCore.Logs.add('admin:' .. action, src, data)
 end

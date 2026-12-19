@@ -86,7 +86,7 @@ function T.submit(src, cat, severity, body, title)
         created_at = now, updated_at = now })
     if not id then return false, 'The ticket couldn\'t be saved' end
     local t = get(id)
-    LCore.Logs.add('tickets:submit', src, { ticket = id, category = c.name, severity = severity })
+    A.log('ticket_submit', src, nil, { ticket = U.toInteger(id), category = c.name, severity = severity, ok = true })
     tellStaff(t, ('New ticket #%d, %s: %s'):format(id, c.label, t.title), src)
     changed(t, 'submit', src)
     return true, ('Ticket #%d sent. Staff have been told.'):format(id), id
@@ -101,7 +101,7 @@ function T.editOwn(src, id, body)
     body = U.trim(tostring(body or '')):sub(1, cfg().bodyMaxChars)
     if body == '' then return false, 'The ticket can\'t be empty' end
     DB.exec('UPDATE lcore_admin_tickets SET body = ?, updated_at = ? WHERE id = ?', { body, A.now(), t.id })
-    LCore.Logs.add('tickets:edit', src, { ticket = t.id })
+    A.log('ticket_edit', src, nil, { ticket = U.toInteger(t.id), ok = true })
     changed(t, 'edit', src)
     return true, 'Ticket updated'
 end
@@ -148,24 +148,29 @@ Ops.close = function(_, t, text)
     return true, ('Closed #%d'):format(U.toInteger(t.id))
 end
 
+-- Staff work on a ticket (the service's 'ticket' action logs it). Returns ok, message, fields.
 function T.staff(src, op, id, text)
     local fn = Ops[op]
     local t = get(id)
+    local fields = { op = op, ticket = U.toInteger(id), targetAccount = t and U.toInteger(t.account_id) or nil,
+        targetName = t and t.name or nil, category = t and t.category or nil }
     if not fn or not t or not T.canSee(src, t.category) then
-        if t and fn and src ~= 0 then LCore.Logs.add('admin:denied', src, { ticket = t.id, op = op }) end
-        return false, 'You can\'t manage that ticket'
+        fields.error = 'denied'
+        return false, 'You can\'t manage that ticket', fields
     end
-    if t.status == 'closed' then return false, 'That ticket is closed' end
+    if t.status == 'closed' then fields.error = 'closed' return false, 'That ticket is closed', fields end
     if op ~= 'claim' and t.status == 'claimed' and not isMine(src, t) and not A.can(src, 'tickets.manage') then
-        return false, ('Only %s can do that'):format(t.claimed_name or 'the claiming staff member')
+        fields.error = 'not_yours'
+        return false, ('Only %s can do that'):format(t.claimed_name or 'the claiming staff member'), fields
     end
     local ok, msg = fn(src, t, text)
-    if ok then
-        LCore.Logs.add('tickets:' .. op, src, { ticket = t.id, account = t.account_id })
-        changed(t, op, src)
-    end
-    return ok, msg
+    if ok then changed(t, op, A.srcOf(src)) end
+    return ok, msg, fields
 end
+
+A.Service.define('ticket', { perm = 'tickets.view', run = function(actor, _, p)
+    return T.staff(actor, p.op, p.ticket, p.text)
+end })
 
 function T.view(src, id)
     local t = get(id)
@@ -206,6 +211,7 @@ local function line(t)
 end
 
 local function done(ok, msg) return ok and LCore.ok({ message = msg }) or LCore.err('refused', msg) end
+local function result(r) if r.ok then return LCore.ok({ message = r.data.message }) end return r end
 
 function T.commands()
     local C = LCore.Commands
@@ -245,7 +251,9 @@ function T.commands()
     local function staffOp(name, op, text)
         local args = { ticketArg }
         if text then args[2] = { name = 'text', type = 'rest', optional = text == 'optional' } end
-        C.register(name, { perm = 'tickets.view', args = args }, function(src, a) return done(T.staff(src, op, a.ticket, a.text)) end)
+        C.register(name, { perm = 'tickets.view', audit = false, args = args }, function(src, a)
+            return result(A.Service.perform(src, 'ticket', { op = op, ticket = a.ticket, text = a.text }))
+        end)
     end
     staffOp('tclaim', 'claim')
     staffOp('tunclaim', 'unclaim')

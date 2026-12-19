@@ -31,6 +31,11 @@ function A.findByUsername(username)
     return DB.single('SELECT * FROM lcore_core_accounts WHERE username_lower = ?', { U.trim(username):lower() })
 end
 
+-- The account's banned flag (lcore-admin sets it with a ban and clears it when none is left).
+function A.setBanned(accountId, on)
+    DB.exec('UPDATE lcore_core_accounts SET banned = ? WHERE id = ?', { on and 1 or 0, U.toInteger(accountId) })
+end
+
 function A.get(accountId)
     return DB.single('SELECT id, username, created_at, last_login_at FROM lcore_core_accounts WHERE id = ?', { accountId })
 end
@@ -85,7 +90,13 @@ A.authenticate = LCore.guard('accounts', function(username, password)
         return invalid
     end
     if U.toInteger(row.banned) == 1 then
-        return err('account_banned', 'This account has been suspended.')
+        -- lcore-admin answers with the ban's own message, or clears a ban that has run out.
+        -- Without it the account stays suspended.
+        local verdict = LCore.Hooks.filter('account:banned', { banned = true, message = 'This account has been suspended.' }, U.toInteger(row.id))
+        if type(verdict) ~= 'table' or verdict.banned ~= false then
+            return err('account_banned', type(verdict) == 'table' and tostring(verdict.message) or 'This account has been suspended.')
+        end
+        A.setBanned(U.toInteger(row.id), false)
     end
     local lockedUntil = U.toInteger(row.locked_until) or 0
     if lockedUntil > now then

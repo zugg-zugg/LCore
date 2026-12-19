@@ -78,14 +78,20 @@ LCore.Tests.suite('admin flow (harness)', function(t)
         a.truthy(H.dropped[72], 'player dropped')
         H.connect(73, 'Player', 'license:other' .. letters(6))
         H.rpc(73, 'session:ready', {})
-        H.rpc(73, 'auth:login', { username = playerUser, password = pass })
-        Wait(1500)
-        a.truthy(H.dropped[73] and H.dropped[73]:find('Banned'), tostring(H.dropped[73]))
+        -- The account's banned flag stops the login itself, with the ban's own message.
+        local login = H.rpc(73, 'auth:login', { username = playerUser, password = pass })
+        a.fails(login, 'account_banned')
+        a.truthy(login.message:find('Banned', 1, true), tostring(login.message))
+        a.falsy(LCore.Sessions.get(73).accountId, 'not logged in')
     end)
 
     t.test('the log tab finds staff actions', function(a)
-        local rows = a.ok(H.rpc(71, 'admin:log', { args = { 'admin:banned' } }))
+        local rows = a.ok(H.rpc(71, 'admin:log', { args = { 'admin:ban' } }))
         a.truthy(#rows >= 1, 'ban logged')
+        local ban
+        for _, r in ipairs(rows) do if not ban and r.category == 'admin:ban' then ban = json.decode(r.data) end end   -- newest first
+        a.truthy(ban and ban.via == 'game' and ban.actor:find('#71', 1, true), 'who banned, from the panel')
+        a.truthy(ban.target, 'the character acted on')
     end)
 
     t.cleanup(function()

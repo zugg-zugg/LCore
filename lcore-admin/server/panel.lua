@@ -110,22 +110,25 @@ end
 
 -- Actions on a player ------------------------------------------------------------------
 
+-- These run through the service (server/service.lua), which checks and logs them. `game`
+-- actions move or watch from the actor's own position, so they need a player in game.
+local S = A.Service
 local Actions = {}
 
-Actions.tp_to_player = { perm = 'admin.teleport', fn = function(src, target)
+Actions.tp_to_player = { perm = 'admin.teleport', game = true, fn = function(src, target)
     local mine, theirs = position(src), position(target)
     if not theirs then return false, 'Couldn\'t find that player' end
     if mine then AdminLast[src] = mine end
     teleport(src, theirs)
-    return true, 'Teleported', { target = target }
+    return true, 'Teleported'
 end }
 
-Actions.bring_player = { perm = 'admin.bring', outrank = true, fn = function(src, target)
+Actions.bring_player = { perm = 'admin.bring', outrank = true, game = true, fn = function(src, target)
     local mine, theirs = position(src), position(target)
     if not mine then return false, 'Couldn\'t read your position' end
     if theirs then PlayerLast[target] = theirs end
     teleport(target, mine)
-    return true, 'Brought', { target = target }
+    return true, 'Brought'
 end }
 
 Actions.return_player = { perm = 'admin.bring', fn = function(_, target)
@@ -133,23 +136,23 @@ Actions.return_player = { perm = 'admin.bring', fn = function(_, target)
     if not last then return false, 'That player wasn\'t brought' end
     teleport(target, last)
     PlayerLast[target] = nil
-    return true, 'Sent back', { target = target }
+    return true, 'Sent back'
 end }
 
-Actions.spectate = { perm = 'admin.spectate', outrank = true, fn = function(src, target)
+Actions.spectate = { perm = 'admin.spectate', outrank = true, game = true, fn = function(src, target)
     if target == src then return false, 'You can\'t spectate yourself' end
     if Spectating[src] == target then
         Spectating[src] = nil
         LCore.Players.allowTeleport(src, 20000)
         LCore.RPC.push(src, 'admin:spectate', { stop = true })
-        return true, 'Stopped spectating', { target = target, on = false }
+        return true, 'Stopped spectating', { on = false }
     end
     local theirs = position(target)
     if not theirs then return false, 'Couldn\'t find that player' end
     LCore.Players.allowTeleport(src, 20000)
     LCore.RPC.push(src, 'admin:spectate', { target = target, pos = theirs })
     Spectating[src] = target
-    return true, 'Spectating', { target = target, on = true }
+    return true, 'Spectating', { on = true }
 end }
 
 Actions.freeze_player = { perm = 'admin.freeze', outrank = true, fn = function(_, target)
@@ -157,46 +160,38 @@ Actions.freeze_player = { perm = 'admin.freeze', outrank = true, fn = function(_
     LCore.RPC.push(target, 'admin:freeze', { on = on })
     Frozen[target] = on or nil
     if on then LCore.Notify.tip(target, 'You were frozen by staff', 'info') end
-    return true, on and 'Frozen' or 'Unfrozen', { target = target, on = on }
+    return true, on and 'Frozen' or 'Unfrozen', { on = on }
 end }
 
 Actions.revive_player = { perm = 'admin.revive', fn = function(src, target)
-    local good, done, why = pcall(core.revivePlayer, target, src)
+    local good, done, why = pcall(core.revivePlayer, target, src or 0)
     if good and done == false then return false, why or 'Revive failed' end
     if not good or done == nil then LCore.RPC.push(target, 'admin:revive', {}) end
-    return true, 'Revived', { target = target }
+    return true, 'Revived'
 end }
 
 Actions.heal_player = { perm = 'admin.revive', fn = function(_, target)
     LCore.RPC.push(target, 'admin:heal', {})
-    return true, 'Healed', { target = target }
+    return true, 'Healed'
 end }
 
-Actions.warn = { perm = 'admin.warn', logged = true, fn = function(src, target, data) return A.Mod.warn(src, target, data.reason) end }
-Actions.kick = { perm = 'admin.kick', logged = true, fn = function(src, target, data) return A.Mod.kick(src, target, data.reason) end }
-Actions.note = { perm = 'admin.notes.add', logged = true, fn = function(src, target, data) return A.Mod.note(src, target, data.text) end }
-Actions.ban = { perm = 'admin.ban', logged = true, fn = function(src, target, data) return A.Mod.ban(src, target, data.length, data.reason) end }
+for name, a in pairs(Actions) do
+    S.define(name, { perm = a.perm, target = 'online', outrank = a.outrank, game = a.game, run = function(actor, t, p)
+        return a.fn(actor.src, t.src, p)
+    end })
+end
 
+-- The panel's answer shape ({ ok, msg, data }) from a service result.
+local function served(r)
+    if r.ok then return res(true, r.data.message, r.data.fields) end
+    return res(false, r.message)
+end
+
+-- An action from the panel's player page: kick, warn, note, ban and the ones above.
 function A.runAction(src, action, target, data)
-    local a = type(action) == 'string' and Actions[action]
-    if not a then return res(false, 'Unknown action') end
-    if not A.can(src, a.perm) then
-        LCore.Logs.add('admin:denied', src, { action = action })
-        return res(false, 'You don\'t have permission to do that')
-    end
-    target = online(target)
-    if not target then return res(false, 'That player has left') end
-    if a.outrank and target ~= src and not A.outranks(src, { src = target }) then
-        return res(false, 'You can\'t act on staff of your level or above')
-    end
     data = type(data) == 'table' and data or {}
-    local good, done, msg, logData = pcall(a.fn, src, target, data)
-    if not good then
-        LCore.Log.error('admin', 'action %s failed: %s', action, tostring(done))
-        return res(false, 'That action hit an error. The server console has the details.')
-    end
-    if done and not a.logged then LCore.Logs.add('admin:' .. action, src, type(logData) == 'table' and logData or { target = target }) end
-    return res(done, msg)
+    local params = { target = target, reason = data.reason, text = data.text, length = data.length }
+    return served(S.perform(src, action, params))
 end
 
 -- Tools on yourself ---------------------------------------------------------------------
@@ -211,7 +206,7 @@ function A.selfTool(src, action, data)
     local perm = type(action) == 'string' and SelfTools[action]
     if not perm then return res(false, 'Unknown action') end
     if not A.can(src, perm) then
-        LCore.Logs.add('admin:denied', src, { action = action })
+        A.log(action, src, nil, { ok = false, error = 'denied' })
         return res(false, 'You don\'t have permission to do that')
     end
     data = type(data) == 'table' and data or {}
@@ -220,7 +215,7 @@ function A.selfTool(src, action, data)
         if not last then return res(false, 'No stored spot to return to') end
         AdminLast[src] = nil
         LCore.Players.allowTeleport(src, 20000)
-        LCore.Logs.add('admin:return_self', src, {})
+        A.log('return_self', src, nil, { ok = true })
         return res(true, 'Returned to last spot', last)
     end
     if action == 'tp_coords' then
@@ -233,37 +228,73 @@ function A.selfTool(src, action, data)
     end
     if action == 'selfrevive' then pcall(core.revivePlayer, src, src) end
     if action == 'noclip' then LCore.Players.allowTeleport(src, 60000) end
-    local logData = { enabled = data.enabled }
-    if action == 'tp_coords' then logData = { x = data.x, y = data.y, z = data.z } end
-    LCore.Logs.add('admin:' .. action, src, logData)
+    local logData = { enabled = data.enabled, ok = true }
+    if action == 'tp_coords' then logData = { x = tonumber(data.x), y = tonumber(data.y), z = tonumber(data.z), ok = true } end
+    A.log(action, src, nil, logData)
     return res(true)
 end
 
 -- Character and inventory tools --------------------------------------------------------------
 
-local function check(src, target, charId, perm, outrank)
-    if not A.can(src, perm) then
-        LCore.Logs.add('admin:denied', src, { perm = perm })
-        return nil, 'You don\'t have permission to do that'
-    end
-    target = online(target)
-    if not target then return nil, 'That player has left' end
-    charId = U.toInteger(charId)
-    local s = LCore.Sessions.get(target)
-    if not charId or not s or not s.character or s.character.id ~= charId then
-        return nil, 'That player is on a different character now'
-    end
-    if outrank and target ~= src and not A.outranks(src, { src = target }) then
-        return nil, 'You can\'t act on staff of your level or above'
-    end
-    return target, charId
+-- The target must still be on the character the page showed (params.character).
+local function sameCharacter(t, p)
+    local charId = U.toInteger(p.character)
+    if not charId or t.characterId ~= charId then return nil end
+    return charId
 end
 
-local function fromResult(r)
-    if type(r) ~= 'table' then return res(false, 'No answer') end
-    local msg = r.ok and (type(r.data) == 'table' and r.data.message or 'Done.') or (r.message or r.error)
-    return res(r.ok, msg, r.ok and type(r.data) == 'table' and r.data.changed or nil)
+local function fromResult(r, fields)
+    if type(r) ~= 'table' then return false, 'No answer', fields end
+    if r.ok then return true, type(r.data) == 'table' and r.data.message or 'Done.', fields end
+    fields.error = r.error
+    return false, r.message or r.error, fields
 end
+
+S.define('identity', { perm = 'characters.edit', target = 'online', outrank = true, run = function(actor, t, p)
+    local c = sameCharacter(t, p)
+    if not c then return false, 'That player is on a different character now', { error = 'character_changed' } end
+    if type(p.changes) ~= 'table' then return false, 'Nothing to change.', { error = 'no_changes' } end
+    local names = {}
+    for k in pairs(p.changes) do names[#names + 1] = tostring(k) end
+    table.sort(names)
+    local good, r = pcall(core.updateIdentity, c, p.changes, actor.src or 0)
+    if not good then return false, 'Characters isn\'t available right now', { error = 'unavailable' } end
+    local done, msg, out = fromResult(r, { fields = names })
+    out.changed = done and type(r.data) == 'table' and r.data.changed or nil
+    return done, msg, out
+end })
+
+S.define('give_item', { perm = 'inventory.giveitem', target = 'online', run = function(actor, t, p)
+    local c = sameCharacter(t, p)
+    if not c then return false, 'That player is on a different character now', { error = 'character_changed' } end
+    local name, amount = p.item, U.toInteger(p.count)
+    if type(name) ~= 'string' or name == '' then return false, 'Pick an item', { error = 'no_item' } end
+    if not amount or amount < 1 then return false, 'Amount must be at least 1', { error = 'bad_count' } end
+    if not inventoryOn() then return false, 'Inventory isn\'t available right now', { error = 'unavailable' } end
+    local good, r = pcall(Inventory.giveItem, c, name, amount, actor.src or 0)
+    if not good then return false, 'Inventory isn\'t available right now', { error = 'unavailable' } end
+    return fromResult(r, { item = name, count = amount })
+end })
+
+S.define('clear_inventory', { perm = 'inventory.clear', target = 'online', outrank = true, run = function(actor, t, p)
+    local c = sameCharacter(t, p)
+    if not c then return false, 'That player is on a different character now', { error = 'character_changed' } end
+    local kind = p.kind
+    if kind ~= 'items' and kind ~= 'weapons' and kind ~= 'cash' then return false, 'Pick what to clear', { error = 'bad_kind' } end
+    if not inventoryOn() then return false, 'Inventory isn\'t available right now', { error = 'unavailable' } end
+    local good, r = pcall(Inventory.clearContents, c, kind, actor.src or 0)
+    if not good then return false, 'Inventory isn\'t available right now', { error = 'unavailable' } end
+    return fromResult(r, { kind = kind, removed = r and r.ok and type(r.data) == 'table' and r.data.removed or nil })
+end })
+
+-- Teleport to the player who sent a ticket.
+S.define('ticket_go', { perm = 'admin.teleport', game = true, run = function(actor, _, p)
+    local t = A.Tickets.view(actor, p.ticket)
+    if not t or not A.Tickets.canSee(actor, t.category) then return false, 'You can\'t manage that ticket', { error = 'denied' } end
+    if not t.online then return false, 'That player is offline', { error = 'offline' } end
+    local good, msg = Actions.tp_to_player.fn(actor.src, t.online)
+    return good, msg, { ticket = U.toInteger(t.id), targetAccount = U.toInteger(t.account_id), targetSrc = t.online }
+end })
 
 -- Requests -------------------------------------------------------------------------------
 
@@ -332,16 +363,8 @@ Requests.ticketEdit = function(src, p) return res(A.Tickets.editOwn(src, arg(p, 
 
 Requests.ticketStaff = function(src, p)
     local op, id, text = arg(p, 1), arg(p, 2), arg(p, 3)
-    if op == 'go' then
-        local t = A.Tickets.view(src, id)
-        if not t or not A.Tickets.canSee(src, t.category) then return res(false, 'You can\'t manage that ticket') end
-        if not A.can(src, 'admin.teleport') then return res(false, 'You can\'t teleport') end
-        if not t.online then return res(false, 'That player is offline') end
-        local good, msg = Actions.tp_to_player.fn(src, t.online)
-        if good then LCore.Logs.add('admin:tp_to_player', src, { target = t.online, ticket = t.id }) end
-        return res(good, msg)
-    end
-    return res(A.Tickets.staff(src, op, id, text))
+    if op == 'go' then return served(S.perform(src, 'ticket_go', { ticket = id })) end
+    return served(S.perform(src, 'ticket', { op = op, ticket = id, text = text }))
 end
 
 Requests.helpList = function(src) return A.Help.list(src) end
@@ -350,12 +373,16 @@ Requests.helpGet = function(src, p)
     if not page then return res(false, 'No help page with that number') end
     return res(true, nil, page)
 end
-Requests.helpSave = function(src, p) return res(A.Help.save(src, arg(p, 1))) end
+Requests.helpSave = function(src, p)
+    local r = S.perform(src, 'help_save', type(arg(p, 1)) == 'table' and arg(p, 1) or {})
+    if r.ok then return res(true, r.data.message, r.data.fields.page) end
+    return res(false, r.message)
+end
 Requests.helpEdit = function(src, p)
     local op = arg(p, 1)
     local okOps = { hide = true, delete = true, restore = true, purge = true, up = true, down = true }
     if not okOps[op] then return res(false, 'Unknown edit') end
-    return res(A.Help.edit(src, op, arg(p, 2)))
+    return served(S.perform(src, 'help_edit', { op = op, page = arg(p, 2) }))
 end
 
 Requests.log = function(src, p)
@@ -382,13 +409,9 @@ Requests.log = function(src, p)
 end
 
 Requests.identity = function(src, p)
-    local t, c = check(src, arg(p, 1), arg(p, 2), 'characters.edit', true)
-    if not t then return res(false, c) end
-    local changes = arg(p, 3)
-    if type(changes) ~= 'table' then return res(false, 'Nothing to change.') end
-    local good, r = pcall(core.updateIdentity, c, changes, src)
-    if not good then return res(false, 'Characters isn\'t available right now') end
-    return fromResult(r)
+    local r = S.perform(src, 'identity', { target = arg(p, 1), character = arg(p, 2), changes = arg(p, 3) })
+    if r.ok then return res(true, r.data.message, r.data.fields.changed) end
+    return res(false, r.message)
 end
 
 Requests.items = function(src)
@@ -398,26 +421,11 @@ Requests.items = function(src)
 end
 
 Requests.giveItem = function(src, p)
-    local t, c = check(src, arg(p, 1), arg(p, 2), 'inventory.giveitem', false)
-    if not t then return res(false, c) end
-    local name, amount = arg(p, 3), U.toInteger(arg(p, 4))
-    if type(name) ~= 'string' or name == '' then return res(false, 'Pick an item') end
-    if not amount or amount < 1 then return res(false, 'Amount must be at least 1') end
-    if not inventoryOn() then return res(false, 'Inventory isn\'t available right now') end
-    local good, r = pcall(Inventory.giveItem, c, name, amount, src)
-    if not good then return res(false, 'Inventory isn\'t available right now') end
-    return fromResult(r)
+    return served(S.perform(src, 'give_item', { target = arg(p, 1), character = arg(p, 2), item = arg(p, 3), count = arg(p, 4) }))
 end
 
 Requests.clearInventory = function(src, p)
-    local t, c = check(src, arg(p, 1), arg(p, 2), 'inventory.clear', true)
-    if not t then return res(false, c) end
-    local kind = arg(p, 3)
-    if kind ~= 'items' and kind ~= 'weapons' and kind ~= 'cash' then return res(false, 'Pick what to clear') end
-    if not inventoryOn() then return res(false, 'Inventory isn\'t available right now') end
-    local good, r = pcall(Inventory.clearContents, c, kind, src)
-    if not good then return res(false, 'Inventory isn\'t available right now') end
-    return fromResult(r)
+    return served(S.perform(src, 'clear_inventory', { target = arg(p, 1), character = arg(p, 2), kind = arg(p, 3) }))
 end
 
 A.Requests = Requests
