@@ -43,5 +43,10 @@ add_ace group.admin command.lcore allow
 add_ace group.admin lcore.admin allow
 #add_principal identifier.license:REPLACE_WITH_YOUR_LICENSE group.admin
 
+# Staff roles (config/server.lua roles): lcore-core links group.<role> to each role at start,
+# which needs this line. Then give a role with add_principal, as above:
+# manager, leaddev, leadadmin, lorelead, admin, dev, gamemaster, moderator, support.
+add_ace resource.lcore-core command.add_ace allow
+
 # In-server test suite (writes and then removes temporary rows). Dev servers only.
 set lcore_tests 1

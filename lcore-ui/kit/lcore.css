@@ -1,0 +1,183 @@
+/* LCore UI kit: tokens and components shared by every LCore page, light and dark.
+   Based on Dashing's dashing_utils UI kit (dashing.css), used with his permission.
+   Pages load it with <link rel="stylesheet" href="nui://lcore-ui/kit/lcore.css"> and
+   <script src="nui://lcore-ui/kit/lcore.js"></script>, and use only the --lc- tokens.
+   Sizes are in vh so every page scales with the screen. */
+
+/* Barlow Condensed and Inter, SIL Open Font License 1.1 (see ../fonts/*-LICENSE.txt). */
+@font-face { font-family: 'Barlow Condensed'; font-weight: 500; src: url('../fonts/BarlowCondensed-500.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 600; src: url('../fonts/BarlowCondensed-600.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 700; font-style: italic; src: url('../fonts/BarlowCondensed-700-italic.woff2') format('woff2'); }
+@font-face {
+    font-family: 'Inter'; font-style: normal; font-weight: 400 600; font-display: swap;
+    src: url('../fonts/Inter-latin.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+    font-family: 'Inter'; font-style: normal; font-weight: 400 600; font-display: swap;
+    src: url('../fonts/Inter-latin-ext.woff2') format('woff2');
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root {
+    --lc-ink: #1A1030;
+    --lc-ink-rgb: 26, 16, 48;
+    --lc-pink-rgb: 255, 126, 182;
+    --lc-blue-rgb: 143, 211, 255;
+    --lc-font-head: 'Barlow Condensed', 'Segoe UI', sans-serif;
+    --lc-font-body: 'Inter', 'Segoe UI', sans-serif;
+    --lc-radius: 3.1vh;
+    --lc-radius-md: 1.6vh;
+    --lc-radius-sm: 1.2vh;
+    --lc-pill: 99vh;
+    --lc-ease: .15s ease;
+    --lc-hud-text: #F6F3FF;
+    --lc-hud-text-row: #E6E1F5;
+    --lc-hud-shadow: 0 1px 2px rgba(10, 6, 24, .9), 0 0 .9vh rgba(10, 6, 24, .75), 0 0 2.2vh rgba(10, 6, 24, .45);
+    --lc-hud-key: rgba(255, 255, 255, .14);
+    --lc-hud-edge: rgba(255, 255, 255, .25);
+}
+
+:root, [data-theme="dark"] {
+    --lc-scheme: dark;
+    --lc-pink: #FF7EB6;
+    --lc-pink-soft: #FFB3D4;
+    --lc-blue: #8FD3FF;
+    --lc-text: #F6F3FF;
+    --lc-text-strong: #FFFFFF;
+    --lc-text-row: #E6E1F5;
+    --lc-muted: #B3ACCD;
+    --lc-dim: #8A80A8;
+    --lc-warn: #FFD49A;
+    --lc-warn-rgb: 255, 196, 120;
+    --lc-fg-rgb: 255, 255, 255;
+    --lc-bg-rgb: 26, 16, 48;
+    --lc-accent: linear-gradient(90deg, #FF7EB6, #8FD3FF);
+    --lc-selected: linear-gradient(90deg, rgba(255, 126, 182, .85), rgba(143, 211, 255, .55));
+    --lc-sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.117), rgba(255, 255, 255, 0.036));
+    --lc-glass: linear-gradient(160deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.018)), linear-gradient(160deg, rgba(26, 16, 48, 0.522), rgba(26, 16, 48, 0.36));
+    --lc-surface: linear-gradient(160deg, rgba(255, 255, 255, 0.099), rgba(255, 255, 255, 0.027));
+    --lc-glass-strong: linear-gradient(160deg, rgba(26, 16, 48, 0.558), rgba(26, 16, 48, 0.396));
+    --lc-glass-solid: linear-gradient(160deg, rgba(48, 30, 82, .96), rgba(30, 19, 54, .96));
+    --lc-tint: rgba(26, 16, 48, 0.216);
+    --lc-tint-mid: rgba(22, 13, 40, 0.495);
+    --lc-tint-strong: rgba(18, 11, 34, 0.468);
+    --lc-edge: rgba(255, 255, 255, .2);
+    --lc-shine: inset 0 1px 0 rgba(255, 255, 255, .35);
+    --lc-shadow: 0 2vh 6vh rgba(0, 0, 0, .45);
+    --lc-text-shadow: 0 1px 2px rgba(10, 6, 24, .9), 0 0 .9vh rgba(10, 6, 24, .75), 0 0 2.2vh rgba(10, 6, 24, .45);
+    --lc-option-bg: #2A1D45;
+    --lc-backdrop: rgba(10, 6, 20, .62);
+    --lc-knob: #E6E1F5;
+    --lc-fade: 1;
+}
+
+[data-theme="light"] {
+    --lc-scheme: light;
+    --lc-pink: #E8579B;
+    --lc-pink-soft: #B83F7A;
+    --lc-blue: #2F93D3;
+    --lc-text: #1A1030;
+    --lc-text-strong: #0E0820;
+    --lc-text-row: #2E2448;
+    --lc-muted: #4A4166;
+    --lc-dim: #625A7E;
+    --lc-warn: #9A5A0E;
+    --lc-warn-rgb: 214, 140, 40;
+    --lc-fg-rgb: 26, 16, 48;
+    --lc-bg-rgb: 250, 248, 255;
+    --lc-accent: linear-gradient(90deg, #FF7EB6, #8FD3FF);
+    --lc-selected: linear-gradient(90deg, rgba(255, 126, 182, .92), rgba(143, 211, 255, .78));
+    --lc-sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.405), rgba(255, 255, 255, 0.162));
+    --lc-glass: linear-gradient(160deg, rgba(255, 255, 255, 0.522), rgba(250, 247, 255, 0.306));
+    --lc-surface: linear-gradient(160deg, rgba(255, 255, 255, 0.378), rgba(255, 255, 255, 0.18));
+    --lc-glass-strong: linear-gradient(160deg, rgba(255, 255, 255, 0.54), rgba(248, 245, 255, 0.342));
+    --lc-glass-solid: linear-gradient(160deg, rgba(255, 255, 255, .9), rgba(246, 242, 255, .86));
+    --lc-tint: rgba(255, 255, 255, 0.306);
+    --lc-tint-mid: rgba(255, 255, 255, 0.405);
+    --lc-tint-strong: rgba(255, 255, 255, 0.45);
+    --lc-edge: rgba(255, 255, 255, .75);
+    --lc-shine: inset 0 1px 0 rgba(255, 255, 255, 1);
+    --lc-shadow: 0 2vh 6vh rgba(26, 16, 48, .22);
+    --lc-text-shadow: none;
+    --lc-option-bg: #FFFFFF;
+    --lc-backdrop: rgba(250, 248, 255, .45);
+    --lc-knob: #FFFFFF;
+    --lc-fade: .45;
+}
+
+.lc-ui, .lc-ui * { box-sizing: border-box; }
+.lc-ui { font-family: var(--lc-font-body); color: var(--lc-text); font-size: 1.45vh; color-scheme: var(--lc-scheme); }
+.lc-ui button, .lc-ui input, .lc-ui select, .lc-ui textarea { font: inherit; color: inherit; }
+.lc-hidden { display: none !important; }
+
+.lc-panel { background: var(--lc-glass); border: 1px solid var(--lc-edge); border-radius: var(--lc-radius); box-shadow: var(--lc-shine); padding: 2vh; }
+.lc-panel.inner { background: var(--lc-surface); }
+.lc-panel.strong { background: var(--lc-glass-strong); box-shadow: var(--lc-shine), var(--lc-shadow); }
+
+.lc-eyebrow { font-family: var(--lc-font-head); font-weight: 600; font-size: 1.3vh; letter-spacing: .35vh; text-transform: uppercase; color: var(--lc-pink-soft); }
+.lc-title { font-family: var(--lc-font-head); font-weight: 700; font-style: italic; font-size: 3.6vh; line-height: 1; text-transform: uppercase; letter-spacing: .1vh; color: var(--lc-text-strong); }
+.lc-heading { font-family: var(--lc-font-head); font-weight: 700; font-style: italic; font-size: 2.6vh; line-height: 1; text-transform: uppercase; color: var(--lc-text-strong); }
+.lc-label { font-family: var(--lc-font-head); font-weight: 600; font-size: 1.2vh; letter-spacing: .2vh; text-transform: uppercase; color: var(--lc-dim); }
+.lc-sub, .lc-muted { color: var(--lc-muted); }
+.lc-dim { color: var(--lc-dim); }
+.lc-divider { height: 1px; margin: 1.1vh 0; background: linear-gradient(90deg, rgba(var(--lc-fg-rgb), .25), rgba(var(--lc-fg-rgb), 0)); }
+
+.lc-tabs { display: flex; gap: .8vh; padding: .6vh; border-radius: var(--lc-pill); background: var(--lc-surface); border: 1px solid var(--lc-edge); box-shadow: var(--lc-shine); }
+.lc-tab { border: 0; background: transparent; cursor: pointer; padding: .9vh 2vh; border-radius: var(--lc-pill); font-family: var(--lc-font-head); font-weight: 600; font-size: 1.6vh; letter-spacing: .2vh; text-transform: uppercase; color: var(--lc-muted); transition: background var(--lc-ease), color var(--lc-ease); }
+.lc-tab:hover { color: var(--lc-text); background: rgba(var(--lc-fg-rgb), .08); }
+.lc-tab.on { background: var(--lc-accent); color: var(--lc-ink); }
+
+.lc-row { display: flex; align-items: center; gap: 1vh; padding: 1vh 1.3vh; border-radius: var(--lc-radius-md); cursor: pointer; color: var(--lc-text-row); }
+.lc-row:hover { background: rgba(var(--lc-fg-rgb), .08); }
+.lc-row.on, .lc-row.sel { background: var(--lc-selected); color: var(--lc-ink); }
+.lc-row .lc-meta { font-size: 1.2vh; color: var(--lc-dim); }
+.lc-row.on .lc-meta, .lc-row.sel .lc-meta { color: rgba(var(--lc-ink-rgb), .75); }
+
+.lc-btns { display: flex; flex-wrap: wrap; gap: .7vh; }
+.lc-btn { border: 1px solid var(--lc-edge); background: rgba(var(--lc-fg-rgb), .07); border-radius: var(--lc-pill); padding: .9vh 1.8vh; cursor: pointer; font-family: var(--lc-font-head); font-weight: 600; font-size: 1.5vh; letter-spacing: .15vh; text-transform: uppercase; color: var(--lc-text-row); transition: border-color var(--lc-ease), color var(--lc-ease); }
+.lc-btn:hover { border-color: var(--lc-blue); color: var(--lc-text); }
+.lc-btn.primary { background: var(--lc-accent); color: var(--lc-ink); border-color: transparent; }
+.lc-btn.danger:hover { border-color: var(--lc-pink); color: var(--lc-pink-soft); }
+.lc-btn.active { background: rgba(var(--lc-blue-rgb), .25); border-color: var(--lc-blue); color: var(--lc-text); }
+.lc-btn:disabled { opacity: .35; cursor: default; }
+
+.lc-input, .lc-select, .lc-textarea { width: 100%; padding: 1vh 1.3vh; border-radius: var(--lc-radius-sm); border: 1px solid var(--lc-edge); background: rgba(var(--lc-bg-rgb), .35); color: var(--lc-text); outline: none; }
+.lc-input.pill { border-radius: var(--lc-pill); padding: 1vh 1.4vh; }
+.lc-input:focus, .lc-select:focus, .lc-textarea:focus { border-color: var(--lc-pink); }
+.lc-input::placeholder, .lc-textarea::placeholder { color: var(--lc-dim); }
+.lc-textarea { resize: none; min-height: 10vh; line-height: 1.5; }
+.lc-select option { background: var(--lc-option-bg); color: var(--lc-text); }
+
+.lc-chip { display: inline-flex; align-items: center; gap: .5vh; padding: .2vh .9vh; border-radius: var(--lc-pill); font-family: var(--lc-font-head); font-weight: 600; font-size: 1.2vh; letter-spacing: .12vh; text-transform: uppercase; background: rgba(var(--lc-fg-rgb), .12); color: var(--lc-text); }
+.lc-chip.pink { background: rgba(var(--lc-pink-rgb), .22); color: var(--lc-pink-soft); }
+.lc-chip.blue { background: rgba(var(--lc-blue-rgb), .2); color: var(--lc-blue); }
+.lc-chip.warn { background: rgba(var(--lc-warn-rgb), .2); color: var(--lc-warn); }
+
+.lc-bar { height: .5vh; border-radius: var(--lc-pill); background: rgba(var(--lc-fg-rgb), .15); overflow: hidden; }
+.lc-bar > span { display: block; height: 100%; width: 0; background: var(--lc-accent); transition: width .2s ease; }
+
+.lc-note { padding: 1.4vh 1.6vh; border-radius: var(--lc-radius-md); background: rgba(var(--lc-blue-rgb), .1); border: 1px solid rgba(var(--lc-blue-rgb), .35); color: var(--lc-text-row); line-height: 1.5; }
+.lc-note.warn { background: rgba(var(--lc-pink-rgb), .12); border-color: rgba(var(--lc-pink-rgb), .4); }
+
+.lc-toggle { display: flex; align-items: center; justify-content: space-between; gap: 1vh; padding: 1.1vh 1.3vh; border-radius: var(--lc-radius-md); cursor: pointer; color: var(--lc-text-row); }
+.lc-toggle:hover { background: rgba(var(--lc-fg-rgb), .08); }
+.lc-switch { width: 4.4vh; height: 2.4vh; border-radius: var(--lc-pill); background: rgba(var(--lc-fg-rgb), .15); position: relative; flex: none; }
+.lc-switch::after { content: ''; position: absolute; top: .3vh; left: .3vh; width: 1.8vh; height: 1.8vh; border-radius: 50%; background: var(--lc-knob); box-shadow: 0 .1vh .3vh rgba(var(--lc-ink-rgb), .3); transition: left var(--lc-ease); }
+.lc-toggle.on .lc-switch { background: var(--lc-accent); }
+.lc-toggle.on .lc-switch::after { left: 2.3vh; background: var(--lc-ink); }
+
+.lc-keys { display: flex; align-items: center; gap: 2.4vh; font-size: 1.4vh; color: var(--lc-hud-text-row); text-shadow: var(--lc-hud-shadow); }
+.lc-keys > span { display: flex; align-items: center; gap: .8vh; }
+.lc-key { padding: .25vh .8vh; border-radius: .6vh; background: var(--lc-hud-key); border: 1px solid var(--lc-hud-edge); color: var(--lc-hud-text); font-family: var(--lc-font-head); font-weight: 600; letter-spacing: .1vh; text-transform: uppercase; text-shadow: none; }
+
+.lc-scroll { overflow-y: auto; }
+.lc-scroll::-webkit-scrollbar { width: .5vh; }
+.lc-scroll::-webkit-scrollbar-thumb { background: rgba(var(--lc-fg-rgb), .2); border-radius: var(--lc-pill); }
+
+.lc-modal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--lc-backdrop); }
+.lc-dialog { width: 56vh; padding: 2.4vh; border-radius: var(--lc-radius); background: var(--lc-glass-solid); border: 1px solid var(--lc-edge); box-shadow: var(--lc-shine), var(--lc-shadow); }
+.lc-dialog p { color: var(--lc-muted); margin-top: .6vh; line-height: 1.5; }
+.lc-dialog .lc-btns { justify-content: flex-end; margin-top: 1.6vh; }
+
+.lc-empty { color: var(--lc-dim); text-align: center; padding: 4vh 1vh; }

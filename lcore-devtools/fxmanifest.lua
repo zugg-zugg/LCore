@@ -3,10 +3,10 @@ game 'common'
 lua54 'yes'
 
 name 'lcore-devtools'
-description 'LCore developer tools: the appearance lab (/lab). Leave it out on a live server.'
+description 'LCore developer tools: the appearance lab (/lab), /coords, /diag, /notifytest and /interactdemo. Leave it out on a live server.'
 version '1.0.0'
 
-dependencies { 'lcore-core' }
+dependencies { 'lcore-core', 'lcore-ui' }
 
 shared_scripts {
     '@lcore-core/shared/lcore.lua',
@@ -24,10 +24,12 @@ server_scripts {
     '@lcore-core/server/core/migrations.lua',
     '@lcore-core/server/core/permissions.lua',
     '@lcore-core/server/core/commands.lua',
+    '@lcore-core/server/core/notify.lua',
     '@lcore-core/server/lib/bridge.lua',
     '@lcore-core/server/lib/module.lua',
 
     'server/module.lua',
+    'server/tools.lua',
     'server/api.lua',
 }
 
@@ -36,4 +38,5 @@ client_scripts {
     '@lcore-core/client/lib.lua',
     '@lcore-appearance/client/outfit.lua',
     'client/applab.lua',
+    'client/tools.lua',
 }

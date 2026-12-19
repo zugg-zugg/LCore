@@ -142,3 +142,39 @@ function P.emote(src, text)
     P.chat(src, '* ' .. tostring(text))
     return false
 end
+
+-- An identifier of one kind ('license', 'discord', ...) as "kind:value", or nil.
+function P.getIdentifier(src, kind)
+    kind = kind or 'license'
+    if kind == 'license' then return P.getLicense(src) end
+    local ok, ids = pcall(GetPlayerIdentifiers, src)
+    if not ok or type(ids) ~= 'table' then return nil end
+    local prefix = kind .. ':'
+    for _, v in ipairs(ids) do
+        if type(v) == 'string' and v:sub(1, #prefix) == prefix then return v end
+    end
+    return nil
+end
+
+-- A server id from "12" or a full identifier ("license:abc..."), if that player is online.
+-- (From Dashing's dashing_utils ResolvePlayer.)
+function P.resolvePlayer(input)
+    if input == nil then return nil end
+    local n = tonumber(input)
+    if n then
+        n = math.floor(n)
+        return n > 0 and P.exists(n) and n or nil
+    end
+    input = tostring(input)
+    if not input:match('^%w+:.+') then return nil end
+    for _, src in ipairs(P.getPlayers()) do
+        local ok, ids = pcall(GetPlayerIdentifiers, src)
+        if ok and type(ids) == 'table' then
+            for _, v in ipairs(ids) do
+                if v == input then return src end
+            end
+        end
+        if P.getLicense(src) == input then return src end
+    end
+    return nil
+end

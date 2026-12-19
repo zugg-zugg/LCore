@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>lcore-ui</title>
+    <!-- lcore-ui's HUD: interaction menu, notifications, progress bar, copy box.
+         Based on Dashing's dashing_utils UI, used with his permission. -->
+    <link rel="stylesheet" href="../kit/lcore.css">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="dots"></div>
+
+    <div id="interact" class="hidden">
+        <div class="card">
+            <div id="groups"></div>
+            <div class="keys">
+                <span class="key" id="useKey">E</span><span class="hint">Use</span>
+                <span id="scrollHint"><span class="key">&#8645;</span><span class="hint">Scroll</span></span>
+            </div>
+        </div>
+    </div>
+
+    <div id="banner"></div>
+    <div id="feed"></div>
+    <div id="tips"></div>
+    <div id="objective"></div>
+    <div id="big"></div>
+
+    <div id="progress">
+        <div class="progress-head">
+            <span class="progress-label" id="progressLabel"></span>
+            <span class="progress-time" id="progressTime"></span>
+        </div>
+        <div class="lc-bar"><span id="progressBar"></span></div>
+        <div class="keys" id="progressKeys"><span class="key" id="cancelKey">X</span><span class="hint">Stop</span></div>
+    </div>
+
+    <div id="manual" class="hidden">
+        <div class="card manual-card">
+            <div class="eyebrow">Coordinates</div>
+            <div class="title">Copy</div>
+            <input id="manualText" type="text" readonly spellcheck="false">
+            <div class="keys">
+                <span class="key">Ctrl</span><span class="key">C</span><span class="hint">Copy</span>
+                <span class="key">Esc</span><span class="hint">Close</span>
+            </div>
+        </div>
+    </div>
+
+    <script src="../kit/lcore.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
