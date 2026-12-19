@@ -52,9 +52,11 @@ html, body {
   overflow: hidden;
   user-select: none;
 }
-html { color-scheme: normal; }
-body { color-scheme: var(--lc-scheme); }
 
+/* Built-in controls (inputs, selects, scrollbars) follow the theme. Never set color-scheme on
+   html or body: VI:MP draws pages into the game, and a dark scheme on the root makes the
+   browser fill the whole page with its default dark background, hiding the game. */
+body * { color-scheme: var(--lc-scheme); }
 
 #app { position: fixed; inset: 0; zoom: var(--scale); }
 .hidden { display: none !important; }
