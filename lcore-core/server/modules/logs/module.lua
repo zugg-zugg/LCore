@@ -9,8 +9,9 @@
 -- or LCore.Logs / LCore.reportError through the bridge. Rows carry the account and character
 -- the player had at the time; with no player, data.character and data.accountId fill them.
 --
--- Severity and retention come from Config.Server.logs.categories ('money:changed', or a family
--- such as 'admin:*'), else from a module's Logs.define, else the defaults. Rows older than their
+-- Severity and retention come from the most specific policy: an exact name in
+-- Config.Server.logs.categories, then a module's Logs.define of that name, then a family
+-- ('admin:*') in the config, then a module's family, then the defaults. Rows older than their
 -- retention are deleted in small chunks every purgeEveryMinutes.
 --
 -- Data fields are named the same everywhere so filters and alert rules can rely on them:
@@ -48,8 +49,9 @@ function Logs.policy(category)
     local family = category:match('^([^:]+):')
     family = family and (family .. ':*')
     -- Each setting from the most specific place that has it.
-    local sources = { (cfg().categories or {})[category], family and (cfg().categories or {})[family],
-        defined[category], family and defined[family] }
+    -- An exact name beats a family; between the two places, config beats the module.
+    local sources = { (cfg().categories or {})[category], defined[category],
+        family and (cfg().categories or {})[family], family and defined[family] }
     local function pick(key)
         for i = 1, 4 do
             local src = sources[i]

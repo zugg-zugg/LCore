@@ -4,7 +4,7 @@ lua54 'yes'
 
 name 'lcore-admin'
 description 'LCore admin: the staff panel (F11), moderation, bans, tickets, help pages and staff commands'
-version '1.1.3'
+version '1.2.0'
 
 dependencies { 'lcore-core', 'lcore-ui' }
 
@@ -28,12 +28,14 @@ server_scripts {
     '@lcore-core/server/lib/module.lua',
 
     'server/common.lua',
+    'server/service.lua',
     'server/bans.lua',
     'server/moderation.lua',
     'server/tickets.lua',
     'server/help.lua',
     'server/panel.lua',
     'server/module.lua',
+    'server/api.lua',
 
     '@lcore-core/tests/framework.lua',
     'tests/test_*.lua',

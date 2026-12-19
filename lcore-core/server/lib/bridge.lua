@@ -70,6 +70,7 @@ LCore.Accounts = Accounts
 function Accounts.findByUsername(username) return core.findAccount(username) end
 function Accounts.setPassword(accountId, password) return core.setAccountPassword(accountId, password) end
 function Accounts.unlock(accountId) return core.unlockAccount(accountId) end
+function Accounts.setBanned(accountId, on) return core.setAccountBanned(accountId, on) end
 
 -- Hooks ------------------------------------------------------------------------------
 

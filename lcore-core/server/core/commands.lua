@@ -48,7 +48,8 @@ local function actorOf(src)
     return (LCore.Platform.getName(src) or '?') .. '#' .. src
 end
 
--- Every staff command lands in the logs as admin:<name>, with who ran it and the outcome.
+-- Every staff command lands in the logs as admin:<name>, with who ran it and the outcome,
+-- unless opts.audit is false: the handler then logs the action itself (lcore-admin's service).
 local function logStaff(name, src, args, opts, res)
     if not LCore.Logs then return end
     local failed = LCore.isResult(res) and not res.ok
@@ -82,7 +83,7 @@ function C.admin(name, opts, handler)
         if src ~= 0 then
             LCore.Log.info('admin', '%s (%d) ran: /%s %s', LCore.Platform.getName(src) or '?', src, name, shownArgs(args, opts))
         end
-        run(name, src, handler, function(res) logStaff(name, src, args, opts, res) end, src, args or {}, raw or '')
+        run(name, src, handler, function(res) if opts.audit ~= false then logStaff(name, src, args, opts, res) end end, src, args or {}, raw or '')
     end, true)
     C.list[#C.list + 1] = { name = name, usage = opts.usage or '', help = opts.help or '', admin = true }
 end
@@ -290,10 +291,10 @@ local function dispatch(name, src, args, raw)
         if not ok then
             LCore.Log.error('command', '/%s failed: %s', name, tostring(res))
             if LCore.reportError then LCore.reportError('/' .. name, res) end
-            if o.perm then logStaff(name, src, args, o, LCore.err('internal_error', 'failed')) end
+            if o.perm and o.audit ~= false then logStaff(name, src, args, o, LCore.err('internal_error', 'failed')) end
             return refuse(src, text('failed'))
         end
-        if o.perm then logStaff(name, src, args, o, res) end
+        if o.perm and o.audit ~= false then logStaff(name, src, args, o, res) end
         deliver(src, res)
     end)
 end

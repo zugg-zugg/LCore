@@ -42,20 +42,36 @@ function A.findBan(identifiers, accountId)
         WHERE i.identifier IN (%s) AND ]]):format(table.concat(marks, ', ')) .. ACTIVE .. ' ' .. ORDER, params)
 end
 
-local function extend(banId, identifiers)
+-- Adds identifiers to a ban (plain INSERTs after a read: MySQL has no INSERT OR IGNORE).
+local function addIdentifiers(banId, ids)
     local have = {}
     for _, r in ipairs(DB.select('SELECT identifier FROM lcore_admin_ban_identifiers WHERE ban_id = ?', { banId })) do
         have[r.identifier] = true
     end
     local added = 0
-    for _, id in ipairs(bannable(identifiers)) do
+    for _, id in ipairs(ids) do
         if not have[id] then
-            DB.exec('INSERT OR IGNORE INTO lcore_admin_ban_identifiers (ban_id, identifier) VALUES (?, ?)', { banId, id })
+            have[id] = true
+            DB.exec('INSERT INTO lcore_admin_ban_identifiers (ban_id, identifier) VALUES (?, ?)', { banId, id })
             added = added + 1
         end
     end
     return added
 end
+
+local function extend(banId, identifiers)
+    return addIdentifiers(banId, bannable(identifiers))
+end
+
+-- The account's banned flag in lcore-core follows its bans: set with one, cleared when none
+-- is active any more.
+local function syncAccountFlag(accountId)
+    accountId = U.toInteger(accountId)
+    if not accountId then return end
+    local active = DB.single('SELECT b.id FROM lcore_admin_bans b WHERE b.account_id = ? AND ' .. ACTIVE .. ' LIMIT 1', { accountId, A.now() })
+    LCore.Accounts.setBanned(accountId, active ~= nil)
+end
+A.syncAccountFlag = syncAccountFlag
 
 function A.banMessage(ban)
     local left = ban.expires_at and A.formatSeconds(U.toInteger(ban.expires_at) - A.now()) or 'permanent'
@@ -64,6 +80,7 @@ function A.banMessage(ban)
     return msg
 end
 
+-- Logged by the service ('ban'); returns the ban id, an error, and the identifiers blocked.
 function A.ban(actor, target, seconds, reason)
     if not target.account and not target.license then return nil, 'no account or licence for that player' end
     local ids = bannable(target.identifiers)
@@ -75,17 +92,14 @@ function A.ban(actor, target, seconds, reason)
             account_id = target.account, license = target.license, name = target.name, reason = reason,
             staff_account = actor.account, staff_name = actor.name, created_at = now, expires_at = seconds and (now + seconds) or nil,
         })
-        for _, id in ipairs(ids) do
-            DB.exec('INSERT OR IGNORE INTO lcore_admin_ban_identifiers (ban_id, identifier) VALUES (?, ?)', { banId, id })
-        end
+        addIdentifiers(banId, ids)
+        if target.account then LCore.Accounts.setBanned(target.account, true) end
     end)
     if not ok or not banId then return nil, 'database error' .. (e and (': ' .. tostring(e)) or '') end
     local ban = DB.single('SELECT * FROM lcore_admin_bans WHERE id = ?', { banId })
-    LCore.Logs.add('admin:banned', actor.src, { ban = banId, account = target.account, license = target.license, name = target.name,
-        reason = reason, seconds = seconds or 'perm', identifiers = ids })
     if target.online then LCore.Platform.drop(target.src, A.banMessage(ban)) end
     LCore.Hooks.emit('admin:banned', banId, target.account, target.src)
-    return U.toInteger(banId)
+    return U.toInteger(banId), nil, ids
 end
 
 function A.unban(actor, key)
@@ -99,8 +113,9 @@ function A.unban(actor, key)
     end
     if not ban then return nil, 'no active ban found' end
     DB.exec('UPDATE lcore_admin_bans SET lifted_at = ?, lifted_by = ? WHERE id = ?', { A.now(), actor.name or 'unknown', ban.id })
-    LCore.Logs.add('admin:unbanned', actor.src, { ban = ban.id, account = ban.account_id, license = ban.license })
-    return U.toInteger(ban.id)
+    syncAccountFlag(ban.account_id)
+    LCore.Hooks.emit('admin:unbanned', U.toInteger(ban.id), U.toInteger(ban.account_id))
+    return U.toInteger(ban.id), nil, ban
 end
 
 local hooked = false
@@ -121,8 +136,18 @@ function A.startBans()
         end
         if not ban then return deferrals.done() end
         local added = extend(ban.id, identifiers)
-        LCore.Logs.add('admin:banblocked', nil, { ban = ban.id, name = name, identifiers = identifiers, added = added })
+        A.log('ban_blocked', 0, nil, { ban = U.toInteger(ban.id), targetAccount = U.toInteger(ban.account_id), targetName = name,
+            identifiers = identifiers, added = added, at = 'connect' })
         deferrals.done(A.banMessage(ban))
+    end)
+
+    -- lcore-core asks before turning a flagged account away: the ban's own message, or the
+    -- flag is cleared when the ban has run out or was lifted elsewhere.
+    LCore.Hooks.on('account:banned', function(verdict, accountId)
+        local ban = A.findBan(nil, accountId)
+        if not ban then return { banned = false } end
+        A.log('ban_blocked', 0, nil, { ban = U.toInteger(ban.id), targetAccount = U.toInteger(accountId), at = 'login' })
+        return { banned = true, message = A.banMessage(ban) }
     end)
 end
 
@@ -132,6 +157,7 @@ function A.checkLogin(src, session)
     local ban = A.findBan(A.identifiers(src), session.accountId)
     if not ban then return end
     extend(ban.id, A.identifiers(src))
-    LCore.Logs.add('admin:banblocked', src, { ban = ban.id, account = session.accountId })
+    if U.toInteger(ban.account_id) == session.accountId then LCore.Accounts.setBanned(session.accountId, true) end
+    A.log('ban_blocked', 0, nil, { ban = U.toInteger(ban.id), targetAccount = session.accountId, targetSrc = src, at = 'login' })
     SetTimeout(250, function() LCore.Platform.drop(src, A.banMessage(ban)) end)
 end

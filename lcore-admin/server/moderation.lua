@@ -1,18 +1,10 @@
--- Kick, warn, note, ban, unban and a person's record. Ported from Dashing's dashing_admin
--- (server/moderation.lua), used with his permission.
+-- Kick, warn, note, ban, unban and a person's record, as service actions (server/service.lua).
+-- Ported from Dashing's dashing_admin (server/moderation.lua), used with his permission.
 
 local A, DB, U = LCore.Admin, LCore.DB, LCore.Util
 
 local Mod = {}
 A.Mod = Mod
-
-function Mod.target(src, arg, allowOffline)
-    local t = A.resolve(arg)
-    if not t then return nil, 'No player with that id' .. (allowOffline and ' (or use a username or license:...)' or '') end
-    if not t.online and not allowOffline then return nil, 'That player is not online' end
-    if not A.outranks(src, t) then return nil, 'You can\'t act on staff of your level or above' end
-    return t
-end
 
 local function record(kind, actor, t, text)
     return DB.insertRow('lcore_admin_records', { kind = kind, account_id = t.account, license = t.license, name = t.name,
@@ -21,66 +13,61 @@ end
 
 local function who(t) return t.name or t.username or t.license end
 
-function Mod.kick(src, arg, reason, quiet)
-    local t, e = Mod.target(src, arg, false)
-    if not t then return false, e end
-    reason = A.text(reason)
-    if not reason then return false, 'Give a reason' end
-    local actor = A.actor(src)
+local S = A.Service
+
+S.define('kick', { perm = 'admin.kick', target = 'online', outrank = true, run = function(actor, t, p)
+    local reason = A.text(p.reason)
+    if not reason then return false, 'Give a reason', { error = 'no_reason' } end
     record('kick', actor, t, reason)
-    if not quiet then LCore.Logs.add('admin:kick', src, { account = t.account, name = t.name, reason = reason }) end
     LCore.Platform.drop(t.src, 'Kicked: ' .. reason)
     A.tellStaff('admin.kick', ('[Staff] %s kicked %s: %s'):format(actor.name, who(t), reason))
-    return true, 'Kicked'
-end
+    return true, 'Kicked', { reason = reason }
+end })
 
-function Mod.warn(src, arg, reason, quiet)
-    local t, e = Mod.target(src, arg, false)
-    if not t then return false, e end
-    reason = A.text(reason)
-    if not reason then return false, 'Give a reason' end
-    local actor = A.actor(src)
+S.define('warn', { perm = 'admin.warn', target = 'online', outrank = true, run = function(actor, t, p)
+    local reason = A.text(p.reason)
+    if not reason then return false, 'Give a reason', { error = 'no_reason' } end
     record('warn', actor, t, reason)
-    if not quiet then LCore.Logs.add('admin:warn', src, { account = t.account, name = t.name, reason = reason }) end
     LCore.Notify.feed(t.src, reason, 'Staff warning')
     A.tellStaff('admin.warn', ('[Staff] %s warned %s: %s'):format(actor.name, who(t), reason))
-    return true, 'Warning issued'
-end
+    return true, 'Warning issued', { reason = reason }
+end })
 
-function Mod.note(src, arg, note, quiet)
-    local t, e = Mod.target(src, arg, true)
-    if not t then return false, e end
-    note = A.text(note)
-    if not note then return false, 'Write the note' end
-    record('note', A.actor(src), t, note)
-    if not quiet then LCore.Logs.add('admin:note', src, { account = t.account, text = note }) end
-    return true, 'Note saved'
-end
+S.define('note', { perm = 'admin.notes.add', target = 'any', outrank = true, run = function(actor, t, p)
+    local note = A.text(p.text or p.reason)
+    if not note then return false, 'Write the note', { error = 'no_text' } end
+    record('note', actor, t, note)
+    return true, 'Note saved', { text = note }
+end })
 
-function Mod.ban(src, arg, seconds, reason)
-    local t, e = Mod.target(src, arg, true)
-    if not t then return false, e end
-    if type(seconds) == 'string' then seconds = A.banLength(seconds) end
-    if seconds == nil then return false, 'Length must be like 30m, 12h, 7d, 2w or perm' end
-    if seconds == false and src ~= 0 and not A.can(src, 'admin.permban') then return false, 'You can\'t give permanent bans' end
-    reason = A.text(reason)
-    if not reason then return false, 'Give a reason' end
+S.define('ban', { perm = 'admin.ban', target = 'any', outrank = true, run = function(actor, t, p)
+    local seconds = p.seconds
+    if seconds == nil then seconds = A.banLength(p.length) end
+    if seconds == nil then return false, 'Length must be like 30m, 12h, 7d, 2w or perm', { error = 'bad_length' } end
+    if seconds == false and not A.can(actor, 'admin.permban') then
+        return false, 'You can\'t give permanent bans', { error = 'no_permban' }
+    end
+    local reason = A.text(p.reason)
+    if not reason then return false, 'Give a reason', { error = 'no_reason' } end
     local existing = A.findBan(t.identifiers, t.account)
-    if existing then return false, ('Already banned (#%d)'):format(U.toInteger(existing.id)) end
-    local actor = A.actor(src)
-    local id, banErr = A.ban(actor, t, seconds or nil, reason)
-    if not id then return false, 'Ban failed: ' .. tostring(banErr) end
+    if existing then return false, ('Already banned (#%d)'):format(U.toInteger(existing.id)), { error = 'already_banned', ban = U.toInteger(existing.id) } end
+    local id, banErr, ids = A.ban(actor, t, seconds or nil, reason)
+    if not id then return false, 'Ban failed: ' .. tostring(banErr), { error = 'ban_failed' } end
     A.tellStaff('admin.ban', ('[Staff] %s banned %s (#%d, %s): %s'):format(actor.name, who(t), id, A.formatSeconds(seconds or nil), reason))
-    return true, ('Banned #%d'):format(id), id
-end
+    return true, ('Banned #%d'):format(id), { ban = id, seconds = seconds or 'perm', reason = reason, identifiers = ids }
+end })
 
-function Mod.unban(src, key)
-    local actor = A.actor(src)
-    local id, e = A.unban(actor, key)
-    if not id then return false, e end
+-- params.ban: a ban number, or a player (id, username, license:...) whose active ban to lift.
+S.define('unban', { perm = 'admin.unban', run = function(actor, _, p)
+    local id, e, ban = A.unban(actor, p.ban or p.target)
+    if not id then return false, e, { error = 'no_ban' } end
     A.tellStaff('admin.unban', ('[Staff] %s lifted ban #%d'):format(actor.name, id))
-    return true, ('Lifted ban #%d'):format(id)
-end
+    return true, ('Lifted ban #%d'):format(id), { ban = id, targetAccount = U.toInteger(ban.account_id), targetName = ban.name }
+end })
+
+S.define('history', { perm = 'admin.notes.view', target = 'any', log = false, run = function(_, t)
+    return true, ('History: %s'):format(t.name or t.license or '?'), { lines = A.history(t) }
+end })
 
 function A.history(t)
     local now = A.now()
@@ -123,31 +110,30 @@ function A.countRecords(t)
     }
 end
 
-local function done(ok, msg) return ok and LCore.ok({ message = msg }) or LCore.err('refused', msg) end
+local function result(r)
+    if r.ok then return LCore.ok({ message = r.data.message }) end
+    return r
+end
 
--- lcore-core logs every staff command as admin:<name> (who, arguments, outcome), so the
--- commands pass quiet and only the panel's actions log here.
+-- The service logs each action, so the commands turn lcore-core's own command log off.
 function Mod.commands()
     local C = LCore.Commands
     local target = { name = 'target', type = 'string' }
-    C.register('kick', { perm = 'admin.kick', args = { target, { name = 'reason', type = 'rest' } } },
-        function(src, a) return done(Mod.kick(src, a.target, a.reason, true)) end)
-    C.register('warn', { perm = 'admin.warn', args = { target, { name = 'reason', type = 'rest' } } },
-        function(src, a) return done(Mod.warn(src, a.target, a.reason, true)) end)
-    C.register('note', { perm = 'admin.notes.add', args = { target, { name = 'text', type = 'rest' } } },
-        function(src, a) return done(Mod.note(src, a.target, a.text, true)) end)
-    C.register('ban', { perm = 'admin.ban',
-        args = { target, { name = 'length', type = 'duration', unit = 'd', permanent = true }, { name = 'reason', type = 'rest' } } },
-        function(src, a)
-            local seconds = a.length and math.floor(a.length / 1000) or false
-            return done(Mod.ban(src, a.target, seconds, a.reason))
+    local function cmd(name, perm, args, params)
+        C.register(name, { perm = perm, audit = false, args = args }, function(src, a)
+            return result(S.perform(src, name, params(a)))
         end)
-    C.register('unban', { perm = 'admin.unban', args = { { name = 'ban', type = 'string' } } },
-        function(src, a) return done(Mod.unban(src, a.ban)) end)
-    C.register('history', { perm = 'admin.notes.view', args = { target } }, function(src, a)
-        local t = A.resolve(a.target)
-        if not t then return LCore.err('not_found', 'No player with that id (or use a username or license:...)') end
-        A.say(src, ('History: %s'):format(t.name or t.license or '?'))
-        for _, line in ipairs(A.history(t)) do A.say(src, line) end
+    end
+    cmd('kick', 'admin.kick', { target, { name = 'reason', type = 'rest' } }, function(a) return { target = a.target, reason = a.reason } end)
+    cmd('warn', 'admin.warn', { target, { name = 'reason', type = 'rest' } }, function(a) return { target = a.target, reason = a.reason } end)
+    cmd('note', 'admin.notes.add', { target, { name = 'text', type = 'rest' } }, function(a) return { target = a.target, text = a.text } end)
+    cmd('ban', 'admin.ban', { target, { name = 'length', type = 'duration', unit = 'd', permanent = true }, { name = 'reason', type = 'rest' } },
+        function(a) return { target = a.target, seconds = a.length and math.floor(a.length / 1000) or false, reason = a.reason } end)
+    cmd('unban', 'admin.unban', { { name = 'ban', type = 'string' } }, function(a) return { ban = a.ban } end)
+    C.register('history', { perm = 'admin.notes.view', audit = false, args = { target } }, function(src, a)
+        local r = S.perform(src, 'history', { target = a.target })
+        if not r.ok then return r end
+        A.say(src, r.data.message)
+        for _, line in ipairs(r.data.fields.lines) do A.say(src, line) end
     end)
 end

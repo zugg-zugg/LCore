@@ -17,7 +17,7 @@ local function editor(src) return A.can(src, 'help.edit') end
 local function visible(p) return U.toInteger(p.hidden) == 0 and p.deleted_at == nil end
 
 local function touched(src, p, what)
-    LCore.Logs.add('help:' .. what, src, { page = p.id, title = p.title })
+    A.log('help_' .. what, src, nil, { page = U.toInteger(p.id), title = p.title, ok = true })
     LCore.Hooks.emit('admin:helpChanged', U.toInteger(p.id), what)
     if A.pushRefresh then A.pushRefresh('help') end
 end
@@ -145,7 +145,14 @@ function H.edit(src, op, id, text)
     return fn(src, id, text)
 end
 
-local function done(ok, msg) return ok and LCore.ok({ message = msg }) or LCore.err('refused', msg) end
+-- Each change logs itself above (admin:help_create, help_edit, help_hide...).
+A.Service.define('help_save', { perm = 'help.edit', log = false, run = function(actor, _, p)
+    local good, msg, id = H.save(actor, p)
+    return good, msg, { page = id }
+end })
+A.Service.define('help_edit', { perm = 'help.edit', log = false, run = function(actor, _, p) return H.edit(actor, p.op, p.page, p.text) end })
+
+local function result(r) if r.ok then return LCore.ok({ message = r.data.message }) end return r end
 
 function H.commands()
     local C = LCore.Commands
@@ -177,14 +184,15 @@ function H.commands()
         for _, c in ipairs(order) do A.say(src, c .. ': ' .. table.concat(groups[c], ', ')) end
         A.say(src, '/help <number> to read a page')
     end)
-    C.register('helpnew', { perm = 'help.edit', args = { { name = 'title', type = 'rest' } } },
-        function(src, a) return done(H.save(src, { title = a.title })) end)
+    C.register('helpnew', { perm = 'help.edit', audit = false, args = { { name = 'title', type = 'rest' } } },
+        function(src, a) return result(A.Service.perform(src, 'help_save', { title = a.title })) end)
     C.register('helpedit', {
         perm = 'help.edit',
+        audit = false,
         args = {
             { name = 'page', type = 'integer', min = 1 },
             { name = 'action', type = 'choice', choices = { 'title', 'category', 'add', 'clear', 'hide', 'delete', 'restore', 'purge', 'up', 'down' } },
             { name = 'text', type = 'rest', optional = true },
         },
-    }, function(src, a) return done(H.edit(src, a.action, a.page, a.text or '')) end)
+    }, function(src, a) return result(A.Service.perform(src, 'help_edit', { op = a.action, page = a.page, text = a.text or '' })) end)
 end

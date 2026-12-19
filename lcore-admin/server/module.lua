@@ -27,44 +27,44 @@ LCore.Modules.register({
                 [[CREATE TABLE IF NOT EXISTS lcore_admin_bans (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     account_id INTEGER NULL,
-                    license TEXT NULL,
-                    name TEXT NULL,
-                    reason TEXT NOT NULL,
+                    license VARCHAR(128) NULL,
+                    name VARCHAR(100) NULL,
+                    reason VARCHAR(255) NOT NULL,
                     staff_account INTEGER NULL,
-                    staff_name TEXT NULL,
+                    staff_name VARCHAR(100) NULL,
                     created_at INTEGER NOT NULL,
                     expires_at INTEGER NULL,
                     lifted_at INTEGER NULL,
-                    lifted_by TEXT NULL
+                    lifted_by VARCHAR(100) NULL
                 )]],
                 [[CREATE TABLE IF NOT EXISTS lcore_admin_ban_identifiers (
                     ban_id INTEGER NOT NULL,
-                    identifier TEXT NOT NULL,
+                    identifier VARCHAR(128) NOT NULL,
                     PRIMARY KEY (ban_id, identifier)
                 )]],
                 [[CREATE TABLE IF NOT EXISTS lcore_admin_records (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    kind TEXT NOT NULL,
+                    kind VARCHAR(16) NOT NULL,
                     account_id INTEGER NULL,
-                    license TEXT NULL,
-                    name TEXT NULL,
-                    text TEXT NOT NULL,
+                    license VARCHAR(128) NULL,
+                    name VARCHAR(100) NULL,
+                    text VARCHAR(255) NOT NULL,
                     staff_account INTEGER NULL,
-                    staff_name TEXT NULL,
+                    staff_name VARCHAR(100) NULL,
                     created_at INTEGER NOT NULL
                 )]],
                 [[CREATE TABLE IF NOT EXISTS lcore_admin_tickets (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     account_id INTEGER NULL,
-                    license TEXT NULL,
-                    name TEXT NULL,
-                    title TEXT NOT NULL,
-                    category TEXT NOT NULL,
+                    license VARCHAR(128) NULL,
+                    name VARCHAR(100) NULL,
+                    title VARCHAR(80) NOT NULL,
+                    category VARCHAR(32) NOT NULL,
                     severity INTEGER NOT NULL,
                     body TEXT NOT NULL,
-                    status TEXT NOT NULL,
+                    status VARCHAR(16) NOT NULL,
                     claimed_by INTEGER NULL,
-                    claimed_name TEXT NULL,
+                    claimed_name VARCHAR(100) NULL,
                     response TEXT NULL,
                     created_at INTEGER NOT NULL,
                     updated_at INTEGER NOT NULL,
@@ -72,21 +72,21 @@ LCore.Modules.register({
                 )]],
                 [[CREATE TABLE IF NOT EXISTS lcore_admin_help (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    title TEXT NOT NULL,
-                    category TEXT NOT NULL DEFAULT '',
-                    content TEXT NOT NULL DEFAULT '',
+                    title VARCHAR(80) NOT NULL,
+                    category VARCHAR(40) NOT NULL DEFAULT '',
+                    content TEXT NOT NULL,
                     position INTEGER NOT NULL,
                     hidden INTEGER NOT NULL DEFAULT 0,
                     deleted_at INTEGER NULL,
-                    updated_by TEXT NULL,
+                    updated_by VARCHAR(100) NULL,
                     created_at INTEGER NOT NULL,
                     updated_at INTEGER NOT NULL
                 )]],
-                'CREATE INDEX IF NOT EXISTS idx_lcore_admin_ban_ids ON lcore_admin_ban_identifiers (identifier)',
-                'CREATE INDEX IF NOT EXISTS idx_lcore_admin_bans_account ON lcore_admin_bans (account_id)',
-                'CREATE INDEX IF NOT EXISTS idx_lcore_admin_records_account ON lcore_admin_records (account_id)',
-                'CREATE INDEX IF NOT EXISTS idx_lcore_admin_tickets_status ON lcore_admin_tickets (status)',
-                'CREATE INDEX IF NOT EXISTS idx_lcore_admin_tickets_account ON lcore_admin_tickets (account_id)',
+                'CREATE INDEX idx_lcore_admin_ban_ids ON lcore_admin_ban_identifiers (identifier)',
+                'CREATE INDEX idx_lcore_admin_bans_account ON lcore_admin_bans (account_id)',
+                'CREATE INDEX idx_lcore_admin_records_account ON lcore_admin_records (account_id)',
+                'CREATE INDEX idx_lcore_admin_tickets_status ON lcore_admin_tickets (status)',
+                'CREATE INDEX idx_lcore_admin_tickets_account ON lcore_admin_tickets (account_id)',
             },
         },
     },
@@ -94,10 +94,20 @@ LCore.Modules.register({
         Admin.Tickets.stopReminders()
     end,
     onStart = function()
-        LCore.Logs.define('admin:banned', { severity = 'high', retainDays = 0 })
-        LCore.Logs.define('admin:unbanned', { severity = 'notice', retainDays = 0 })
-        LCore.Logs.define('tickets:*', { retainDays = 90 })
-        LCore.Logs.define('help:*', { retainDays = 90 })
+        -- Every staff action is admin:<action> (A.log); the admin:* family in lcore-core's
+        -- config covers the rest (notice, 365 days). Bans are kept for good.
+        LCore.Logs.define('admin:ban', { severity = 'high', retainDays = 0 })
+        LCore.Logs.define('admin:unban', { severity = 'notice', retainDays = 0 })
+        LCore.Logs.define('admin:ban_blocked', { severity = 'warn', retainDays = 365 })
+        LCore.Logs.define('admin:kick', { severity = 'warn' })
+        LCore.Logs.define('admin:warn', { severity = 'warn' })
+        LCore.Logs.define('admin:clear_inventory', { severity = 'warn' })
+        LCore.Logs.define('admin:identity', { severity = 'warn' })
+        LCore.Logs.define('admin:ticket_submit', { severity = 'info', retainDays = 90 })
+        LCore.Logs.define('admin:ticket_edit', { severity = 'info', retainDays = 90 })
+        for _, what in ipairs({ 'create', 'edit', 'hide', 'unhide', 'delete', 'restore', 'purge', 'move' }) do
+            LCore.Logs.define('admin:help_' .. what, { retainDays = 90 })
+        end
         Admin.startBans()
         Admin.Mod.commands()
         Admin.Tickets.commands()

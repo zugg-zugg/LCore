@@ -25,6 +25,7 @@ local function chars() return LCore.Characters end
 function API.isReady() return LCore.ready == true end
 function API.getVersion() return LCore.version end
 function API.hasPermission(src, object) return LCore.Permissions.has(tonumber(src), object) end
+function API.roleHasPermission(key, object) return LCore.Permissions.roleHas(key, object) end
 function API.notify(src, message, kind) LCore.RPC.notify(tonumber(src), tostring(message), kind) end
 
 -- Sessions and characters ------------------------------------------------------
@@ -82,6 +83,11 @@ function API.findAccount(username)
 end
 
 function API.setAccountPassword(accountId, password) return LCore.Accounts.setPassword(U.toInteger(accountId), password) end
+
+function API.setAccountBanned(accountId, on)
+    LCore.Accounts.setBanned(U.toInteger(accountId), on == true)
+    return LCore.ok()
+end
 
 function API.unlockAccount(accountId)
     LCore.DB.exec('UPDATE lcore_core_accounts SET failed_attempts = 0, locked_until = 0 WHERE id = ?', { U.toInteger(accountId) })
