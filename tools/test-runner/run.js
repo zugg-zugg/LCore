@@ -180,6 +180,28 @@ async function checkClientIncludes() {
   console.log(`client includes ok (${names.length} manifests)`);
 }
 
+// A color-scheme on html, body or :root makes the browser paint its default (dark) page
+// background behind a transparent page; in VI:MP that covers the game. Pages must set it on
+// inner elements only.
+function checkPageColorScheme() {
+  const names = fs.readdirSync(ROOT).filter((n) => n.startsWith('lcore-') && fs.existsSync(path.join(ROOT, n, 'fxmanifest.lua')));
+  let count = 0;
+  for (const name of names) {
+    for (const rel of walk(path.join(ROOT, name)).filter((f) => /\.(css|html)$/.test(f) && !f.includes('node_modules'))) {
+      const src = read(path.join(ROOT, name, rel)).replace(/\/\*[\s\S]*?\*\//g, '');
+      if (/<meta[^>]+name=["']color-scheme/i.test(src)) throw new Error(`${name}/${rel}: <meta name="color-scheme"> darkens the page background in game`);
+      for (const m of src.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const sel = m[1].split(',').map((s) => s.trim());
+        if (/color-scheme\s*:/.test(m[2]) && sel.some((s) => /^(html|body|:root)$/.test(s))) {
+          throw new Error(`${name}/${rel}: color-scheme on '${m[1].trim()}' paints a background over the game; set it on inner elements`);
+        }
+      }
+      count++;
+    }
+  }
+  console.log(`page color-scheme ok (${count} files)`);
+}
+
 (async () => {
   const resources = [];
   for (const name of RESOURCES) {
@@ -206,6 +228,7 @@ async function checkClientIncludes() {
   }
 
   await checkClientIncludes();
+  checkPageColorScheme();
 
   const modes = [
     { name: 'keyed rows + server coords', db: 'keyed', serverCoords: true },
