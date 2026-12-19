@@ -139,6 +139,8 @@ function API.reportError(where, err, src)
 end
 
 function API.recentLogs(filter) return LCore.Logs.recent(filter) end
+function API.logsAfter(lastId, limit, filter) return LCore.Logs.after(lastId, limit, filter) end
+function API.defineLog(category, policy) return LCore.Logs.define(category, policy) end
 
 -- Players, timed actions, notifications ------------------------------------------------------
 

@@ -20,6 +20,11 @@ LCore.Tests.suite('shops', function(t)
         a.eq(r.total, price * 2)
         a.eq(balance(alice).cash, cash0 - price * 2)
         a.eq(I.count(alice.characterId, 'bread'), 2)
+        local logs = LCore.Logs.recent({ category = 'shop:buy', characterId = alice.characterId })
+        a.eq(#logs, 1, 'one shop:buy row')
+        a.eq(json.decode(logs[1].data).amount, price * 2)
+        local money = LCore.Logs.recent({ category = 'money:changed', characterId = alice.characterId, limit = 1 })[1]
+        a.eq(json.decode(money.data).delta, -price * 2, 'money:changed for the purchase')
     end)
 
     t.test('shop buy with insufficient funds grants nothing', function(a)
@@ -33,8 +38,12 @@ LCore.Tests.suite('shops', function(t)
     t.test('shop buy that cannot be carried refunds nothing because nothing was charged', function(a)
         E.addMoney(bob.characterId, 'cash', 20000, 'test:setup')
         local cash0 = balance(bob).cash
+        local before = #LCore.Logs.recent({ characterId = bob.characterId, category = 'money:changed', limit = 500 })
         a.fails(S.buy(bob.characterId, 'hardware', 'repairkit', 20), 'too_heavy')
         a.eq(balance(bob).cash, cash0, 'money untouched when the item step fails')
+        a.eq(#LCore.Logs.recent({ characterId = bob.characterId, category = 'money:changed', limit = 500 }), before,
+            'a rolled-back charge is not logged')
+        a.eq(#LCore.Logs.recent({ characterId = bob.characterId, category = 'shop:buy' }), 0)
     end)
 
     t.test('shop sell pays config price and removes the item', function(a)

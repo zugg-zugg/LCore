@@ -72,6 +72,8 @@ function J.setJob(characterId, job, grade, reason)
         DB.afterCommit(function()
             local oldJob, oldGrade = old.job, U.toInteger(old.grade) or 0
             LCore.Log.info('jobs', 'character #%d job %s/%d -> %s/%d (%s)', id, oldJob, oldGrade, job, grade, reason or 'unspecified')
+            LCore.Logs.add('job:set', nil, { character = id, job = job, grade = grade, fromJob = oldJob, fromGrade = oldGrade,
+                reason = reason or 'unspecified' })
             local s = LCore.Sessions.findByCharacter(id)
             if s then
                 if job ~= oldJob then duty[s.src] = J.definition(job).defaultDuty == true end
@@ -93,6 +95,7 @@ function J.setDuty(src, onDuty)
     info.data.onDuty = duty[src]
     pushHud(src, info.data)
     LCore.Hooks.emit('job:duty', s.character.id, duty[src])
+    LCore.Logs.add('job:duty', src, { job = info.data.job, onDuty = duty[src] })
     return ok({ onDuty = duty[src], message = duty[src] and ('You are now on duty as ' .. info.data.gradeLabel .. '.') or 'You are now off duty.' })
 end
 
