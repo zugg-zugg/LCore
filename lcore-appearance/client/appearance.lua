@@ -3,14 +3,14 @@
 -- The server decides what may be saved (server/module.lua).
 
 local P, RPC, Push, UI = LCoreClient.Platform, LCoreClient.RPC, LCoreClient.Push, LCoreClient.UI
-local Outfit, Camera = LCoreClient.Outfit, LCoreClient.Camera
+local Outfit, Camera, Body = LCoreClient.Outfit, LCoreClient.Camera, LCoreClient.Body
 
 local Appearance = {}
 LCoreClient.Appearance = Appearance
 
 -- What the current person wears before any choice: choices replace slots in this list.
 local base = { model = nil, items = {} }
-local editor = { open = false, pending = nil, working = false, turnPed = false, heading = 0.0 }
+local editor = { open = false, pending = nil, working = false, turnPed = false, heading = 0.0, body = {}, height = nil, weight = nil }
 
 -- { ["864B03AE"] = hash } -> { [slot] = hash }
 local function decode(choices)
@@ -23,22 +23,38 @@ local function decode(choices)
     return out
 end
 
--- Become `model` (nil: stay who we are) fresh, so the outfit read is the person's own.
--- Runs in a thread; takes a few seconds.
-local function becomeFresh(model)
+-- Become `model` (nil: stay who we are). With `saved` the person wears that base outfit (the
+-- face, skin and clothes rolled when the look was made); without, the game rolls a new one and
+-- it is read back. Runs in a thread; takes a few seconds.
+local function becomeFresh(model, saved)
     model = model or Outfit.currentModel()
     if not model then return false end
     if not P.setModel(model) then return false end
     if editor.open then P.freeze(true) end -- a new model is a new ped
     base.model = Outfit.currentModel()
-    base.items = Outfit.read(2500, 8)
+    if saved and #saved > 0 then
+        base.items = Outfit.fromSaved(saved)
+    else
+        base.items = Outfit.read(2500, 8)
+    end
     return #base.items > 0
+end
+
+-- The game only rolls a new look when the model changes, so step through another person.
+local function reroll(model, other)
+    if other and other ~= model then P.setModel(other) end
+    return becomeFresh(model)
+end
+
+local function previewBody()
+    if Body then Body.preview(editor.body, editor.height, editor.weight) end
 end
 
 -- Dresses the current person in `choices` and returns the slots whose item did not go on
 -- (it does not fit this body).
 local function dress(choices)
     Outfit.dress(Outfit.compose(base.items, choices))
+    if editor.open then previewBody() end
     local after = Outfit.read(2000)
     local misfit = {}
     for slot, hash in pairs(choices) do
@@ -54,7 +70,16 @@ function Appearance.applySpawn(model, appearance)
         return
     end
     local choices = decode(appearance.choices)
-    if becomeFresh(model) and next(choices) then dress(choices) end
+    if appearance.base then
+        if becomeFresh(model, appearance.base) then dress(choices) end
+        return
+    end
+    if becomeFresh(model) then
+        if next(choices) then dress(choices) end
+        if not appearance.creator and #base.items > 0 then
+            RPC.call('appearance:pinBase', { base = json.encode(Outfit.toSaved(base.items)) })
+        end
+    end
 end
 
 -- Creator ------------------------------------------------------------------------
@@ -70,7 +95,11 @@ local function work()
             UI.send('creator:status', { busy = true })
             local wanted = req.model or base.model
             local fine = true
-            if wanted ~= base.model or #base.items == 0 then fine = becomeFresh(wanted) end
+            if req.reroll then
+                fine = reroll(wanted, req.other)
+            elseif wanted ~= base.model or #base.items == 0 then
+                fine = becomeFresh(wanted)
+            end
             local misfit = {}
             if fine then
                 misfit = dress(decode(req.choices))
@@ -81,6 +110,7 @@ local function work()
                 model = base.model,
                 failed = not fine,
                 misfit = misfit,
+                bodyNames = Body and Body.controls() or nil,
             })
         end
         editor.working = false
@@ -89,6 +119,7 @@ end
 
 local function close()
     editor.open = false
+    if Body then Body.clearPreview() end
     Camera.off()
     P.freeze(false)
     UI.send('creator:close', {})
@@ -109,13 +140,17 @@ function Appearance.open()
             UI.focus(true)
             UI.send('creator:open', res.data)
             local current = res.data.current or {}
-            -- Start from the person's own outfit, then put the saved choices on.
-            becomeFresh(current.model)
+            local bodyOpts = res.data.body or {}
+            editor.body = type(current.body) == 'table' and current.body or {}
+            editor.height, editor.weight = tonumber(bodyOpts.height), tonumber(bodyOpts.weight)
+            -- Start from the person's own outfit (the saved one if there is one), then the choices.
+            becomeFresh(current.model, current.base)
             local misfit = dress(decode(current.choices))
             -- Without a scripted camera, dragging turns the character instead (the game camera stays put).
             editor.turnPed = not Camera.on('full')
             editor.heading = P.heading() or 0.0
-            UI.send('creator:status', { busy = false, model = base.model, misfit = misfit, camera = not editor.turnPed })
+            UI.send('creator:status', { busy = false, model = base.model, misfit = misfit, camera = not editor.turnPed,
+                bodyNames = Body and Body.controls() or nil })
         end)
     end)
 end
@@ -126,6 +161,12 @@ local function onCreator(data, cb)
     if a == 'preview' then
         editor.pending = { model = data.model, choices = data.choices }
         work()
+    elseif a == 'reroll' then
+        editor.pending = { model = data.model, choices = data.choices, reroll = true, other = data.other }
+        work()
+    elseif a == 'body' then
+        editor.body = type(data.body) == 'table' and data.body or {}
+        previewBody()
     elseif a == 'camera' then
         Camera.on(data.preset)
     elseif a == 'orbit' then
@@ -147,7 +188,13 @@ local function onCreator(data, cb)
         end
     elseif a == 'finish' then
         local choices = type(data.choices) == 'table' and data.choices or {}
-        RPC.call('appearance:save', { model = data.model, choices = json.encode(choices) }, function(res)
+        local body = type(data.body) == 'table' and data.body or {}
+        RPC.call('appearance:save', {
+            model = data.model,
+            choices = json.encode(choices),
+            base = (data.model == nil or base.model == data.model) and #base.items > 0 and json.encode(Outfit.toSaved(base.items)) or nil,
+            body = json.encode(body),
+        }, function(res)
             if res.ok then
                 close()
                 UI.send('toast', { message = 'Appearance saved.', kind = 'success' })

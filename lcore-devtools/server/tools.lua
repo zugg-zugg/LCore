@@ -13,6 +13,7 @@
 
 local U = LCore.Util
 local PERM = 'dev.tools'
+local keyprobes = {}
 
 local coordsRequests = {}
 local demoActive = {}
@@ -196,6 +197,21 @@ local function runDiag(src, section)
 end
 LCore.DevTools = { runDiag = runDiag }
 
+-- /keyprobe results: printed to the server window and logged, only while a probe runs.
+RegisterNetEvent('lcore-devtools:keyprobe', function(lines)
+    local src = tonumber(source)
+    if not src or not keyprobes[src] or os.time() > keyprobes[src] or type(lines) ~= 'table' then return end
+    local name = LCore.Platform.getName(src) or tostring(src)
+    local kept = {}
+    for i = 1, math.min(#lines, 40) do
+        local line = tostring(lines[i]):sub(1, 300)
+        LCore.Platform.print(('keyprobe %s: %s'):format(name, line))
+        kept[#kept + 1] = line
+    end
+    LCore.Logs.add('keyprobe', src, { lines = kept })
+end)
+AddEventHandler('playerDropped', function() keyprobes[tonumber(source)] = nil end)
+
 LCore.Modules.register({
     name = 'devtools',
     onStart = function()
@@ -229,6 +245,17 @@ LCore.Modules.register({
             else
                 notifyTests[args.which](src)
             end
+        end)
+
+        C.register('keyprobe', {
+            perm = PERM, console = false, throttle = 2000, help = 'Show which game controls each key triggers',
+            args = { { name = 'seconds', type = 'integer', optional = true, min = 5, max = 60 } },
+        }, function(src, args)
+            local seconds = args.seconds or 20
+            keyprobes[src] = os.time() + seconds + 10
+            LCore.Log.info('devtools', 'keyprobe for %s: %d s', LCore.Platform.getName(src) or src, seconds)
+            LCore.RPC.push(src, 'devtools:keyprobe', { seconds = seconds })
+            return ('Key probe running for %d s. Results go to the server window and the keyprobe log.'):format(seconds)
         end)
 
         C.register('interactdemo', { perm = PERM, console = false, help = 'Place two test interaction points' }, function(src)

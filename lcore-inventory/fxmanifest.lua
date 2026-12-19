@@ -4,7 +4,7 @@ lua54 'yes'
 
 name 'lcore-inventory'
 description "LCore inventory: slots, weight, bags, ground piles, weapons and cash as an item (based on Dashing's dashing_inventory)"
-version '2.0.0'
+version '2.0.3'
 
 dependencies { 'lcore-core', 'lcore-ui', 'lcore-economy' }
 

@@ -94,7 +94,8 @@ LCore.Config.Inventory = {
         unequipOnDeath = true,
         unreadAmmo = 'keep',        -- rounds the game didn't report when put away: 'keep' or 'lose'
         enforce = 'log',            -- a weapon not from the inventory in hand: 'log' or 'remove'
-        blockControls = {},
+        -- Off while armed: Down and Ctrl drop the weapon and its ammo in GTA VI (found with /keyprobe).
+        blockControls = { 'INPUT_DROP_WEAPON', 'INPUT_DROP_AMMO' },
         drawTimeout = 3000,
     },
 

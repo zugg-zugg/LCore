@@ -1,4 +1,4 @@
--- Timed actions: a progress bar, cancelled by moving, by /cancel or the X key, or when the
+-- Timed actions: a progress bar, cancelled by moving, by /cancel or Backspace / Esc, or when the
 -- player can no longer act. Based on Dashing's dashing_utils (server/actions.lua).
 --
 --   LCore.Actions.start(src, {
@@ -7,7 +7,7 @@
 --       duration = 8000,          -- ms
 --       act = 'lockpick',         -- LCore.canAct is checked at start and while it runs
 --       cancelOnMove = true,      -- true (config tolerance), a distance in metres, or false
---       canCancel = true,         -- /cancel and X
+--       canCancel = true,         -- /cancel, Backspace and Esc
 --   }, function(done, reason) end)  -- reason: cancelled | moved | interrupted | left | stopped
 --   -> true, id   or   false, reason (busy | player | duration | the canAct message)
 --

@@ -33,6 +33,45 @@ LCore.Config.Appearance = {
         } },
     },
 
+    -- Body shape (VI:MP 0.3.5+ SetPedBodyShape / SetPedBodyScale). Height and weight from the
+    -- character change size and fat; the sliders below sit on top. Only the controls the chosen
+    -- person has are shown. Other players see the same body.
+    body = {
+        enabled = true,
+        sliderMin = -0.5,
+        sliderMax = 0.5,
+        height = { minScale = 0.942, maxScale = 1.15 },
+        weight = {
+            enabled = true,
+            controls = {
+                belly_fat = 0.9, love_handles = 0.7, chest_fat = 0.5, hip_fat = 0.6, butt_fat = 0.5, thigh_fat = 0.5,
+                calf_fat = 0.3, upper_arm_fat = 0.5, forearm_fat = 0.3, shoulder_fat = 0.4, back_fat = 0.4, neck_fat = 0.5,
+            },
+        },
+        groups = {
+            { label = 'Chest', controls = {
+                { 'chest_muscle', 'Chest muscle' }, { 'chest_fat', 'Chest fat' }, { 'chest_height', 'Chest height' },
+                { 'breast_size', 'Breast size' }, { 'breast_height', 'Breast height' }, { 'breast_spacing', 'Breast spacing' },
+                { 'breast_round', 'Breast shape' }, { 'cleavage', 'Cleavage' },
+            } },
+            { label = 'Arms', controls = {
+                { 'shoulder_muscle', 'Shoulder muscle' }, { 'shoulder_fat', 'Shoulder fat' }, { 'upper_arm_muscle', 'Upper arm muscle' },
+                { 'upper_arm_fat', 'Upper arm fat' }, { 'biceps', 'Biceps' }, { 'triceps', 'Triceps' },
+                { 'forearm_muscle', 'Forearm muscle' }, { 'forearm_fat', 'Forearm fat' },
+            } },
+            { label = 'Core', controls = {
+                { 'belly_muscle', 'Stomach muscle' }, { 'belly_fat', 'Stomach fat' }, { 'belly_round', 'Stomach shape' },
+                { 'love_handles', 'Love handles' }, { 'love_handles_muscle', 'Side muscle' }, { 'back_muscle', 'Back muscle' },
+                { 'back_fat', 'Back fat' }, { 'neck_muscle', 'Neck muscle' }, { 'neck_fat', 'Neck fat' },
+            } },
+            { label = 'Legs', controls = {
+                { 'hip_width', 'Hip width' }, { 'hip_height', 'Hip height' }, { 'hip_muscle', 'Hip muscle' }, { 'hip_fat', 'Hip fat' },
+                { 'butt_size', 'Bum size' }, { 'butt_muscle', 'Bum muscle' }, { 'butt_fat', 'Bum fat' },
+                { 'thigh_muscle', 'Thigh muscle' }, { 'thigh_fat', 'Thigh fat' }, { 'calf_muscle', 'Calf muscle' }, { 'calf_fat', 'Calf fat' },
+            } },
+        },
+    },
+
     -- Camera presets: metres from the ped's centre (about hip height).
     cameras = {
         face  = { dist = 0.9, z = 0.65, look = 0.62, fov = 30.0 },

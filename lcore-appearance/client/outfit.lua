@@ -54,24 +54,50 @@ function Outfit.wears(list, hash)
 end
 
 -- A person's own outfit with some slots replaced. `choices` maps slot -> item hash, or 0 to
--- leave the slot empty. Returns the list of hashes for SetPlayerOutfit.
+-- leave the slot empty. Returns the hashes and variants for SetPlayerOutfit.
 function Outfit.compose(base, choices)
-    local out = {}
+    local out, variants = {}, {}
     for _, it in ipairs(base) do
-        if it.slot == nil or choices[it.slot] == nil then out[#out + 1] = it.hash end
+        if it.slot == nil or choices[it.slot] == nil then
+            out[#out + 1] = it.hash
+            variants[#out] = it.variant or 0
+        end
     end
     for _, hash in pairs(choices) do
-        if hash ~= 0 then out[#out + 1] = hash end
+        if hash ~= 0 then
+            out[#out + 1] = hash
+            variants[#out] = 0
+        end
     end
+    return out, variants
+end
+
+-- Saved base [{h, v}] -> the same list shape Outfit.read gives.
+function Outfit.fromSaved(list)
+    local out = {}
+    for _, it in ipairs(list or {}) do
+        local hash = math.tointeger(tonumber(it.h))
+        if hash then
+            hash = hash & 0xFFFFFFFF
+            out[#out + 1] = { hash = hash, variant = math.tointeger(tonumber(it.v)) or 0, slot = Outfit.slotOf(hash) }
+        end
+    end
+    return out
+end
+
+function Outfit.toSaved(items)
+    local out = {}
+    for _, it in ipairs(items or {}) do out[#out + 1] = { h = it.hash, v = it.variant or 0 } end
     return out
 end
 
 -- SetPlayerOutfit must not be called more often than about every 1.5 s.
 local lastDress = -100000
-function Outfit.dress(hashes)
+function Outfit.dress(hashes, variants)
     local wait = lastDress + 1500 - GetGameTimer()
     if wait > 0 then Wait(wait) end
     lastDress = GetGameTimer()
+    if variants then return P.call('SetPlayerOutfit', hashes, variants) end
     return P.call('SetPlayerOutfit', hashes)
 end
 
@@ -81,7 +107,16 @@ local Camera = {}
 LCoreClient.Camera = Camera
 
 local cam = nil
-local view = { preset = 'full', angle = 0.0, zoom = 1.0 }
+local view = { preset = 'full', angle = 0.0, zoom = 1.0, front = nil }
+
+-- Which way the ped faces, from its forward vector (its heading read back unreliably in game).
+local function facing()
+    local ped = P.ped()
+    local f = ped and P.call('GetEntityForwardVector', ped)
+    local ok, fx, fy = pcall(function() return f.x, f.y end)
+    if ok and type(fx) == 'number' and (fx ~= 0 or fy ~= 0) then return math.deg(math.atan(-fx, fy)) end
+    return P.heading() or 0.0
+end
 
 local function presets() return LCore.Config.Appearance.cameras end
 
@@ -89,7 +124,7 @@ local function place()
     local p = presets()[view.preset] or presets().full
     local x, y, z = P.coords()
     if not x or not cam then return end
-    local r = math.rad((P.heading() or 0.0) + view.angle)
+    local r = math.rad((view.front or facing()) + view.angle)
     local dist = p.dist * view.zoom
     P.call('SetCamCoord', cam, vector3(x - math.sin(r) * dist, y + math.cos(r) * dist, z + p.z), false)
     P.call('PointCamAtCoord', cam, vector3(x, y, z + p.look))
@@ -103,6 +138,7 @@ function Camera.on(preset)
         if not cam or cam == 0 then cam = nil; return false end
         P.call('SetCamActive', cam, true)
         P.call('RenderScriptCams', true, false, 0, true, false, 0)
+        view.front = facing()
     end
     if preset and presets()[preset] then view.preset = preset end
     place()
@@ -112,7 +148,7 @@ end
 -- Turn the view around the ped (degrees) and move in or out (1 = preset distance).
 function Camera.orbit(angle) view.angle = angle % 360.0; place() end
 function Camera.zoom(z) view.zoom = math.max(0.5, math.min(2.0, z)); place() end
-function Camera.reset() view.angle, view.zoom = 0.0, 1.0; place() end
+function Camera.reset() view.angle, view.zoom, view.front = 0.0, 1.0, facing(); place() end
 function Camera.refresh() place() end
 function Camera.active() return cam ~= nil end
 function Camera.handle() return cam end
@@ -122,7 +158,7 @@ function Camera.off()
     P.call('RenderScriptCams', false, false, 0, true, false, 0)
     P.call('DestroyCam', cam, false)
     cam = nil
-    view.angle, view.zoom = 0.0, 1.0
+    view.angle, view.zoom, view.front = 0.0, 1.0, nil
 end
 
 AddEventHandler('onResourceStop', function(res)

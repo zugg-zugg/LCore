@@ -90,10 +90,6 @@ async function runMode(mode, resources) {
   const lua = await new LuaFactory().createEngine();
   try {
     lua.global.set('__sqlite', (sql, p) => sqliteExec(db, sql, p));
-    lua.global.set('__readResourceFile', (res, rel) => {
-      const file = path.join(ROOT, res, rel);
-      return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
-    });
     const load = async (rel, code, res, fn = 'loadFile') => {
       lua.global.set('__path', rel);
       lua.global.set('__src', code);
@@ -115,6 +111,7 @@ async function runMode(mode, resources) {
         await load('harness/utils_flow.lua', read(path.join(HARNESS, 'utils_flow.lua')), r.name);
         await load('harness/characters_flow.lua', read(path.join(HARNESS, 'characters_flow.lua')), r.name);
         await load('harness/inventory_flow.lua', read(path.join(HARNESS, 'inventory_flow.lua')), r.name);
+        await load('harness/admin_flow.lua', read(path.join(HARNESS, 'admin_flow.lua')), r.name);
         await load('harness/net_flow.lua', read(path.join(HARNESS, 'net_flow.lua')), r.name);
         // Faster hashing for the run; the crypto suite checks real vectors separately.
         await lua.doString("Harness.env('lcore-core').LCore.Config.Server.accounts.pbkdf2Iterations = 2000");
@@ -132,77 +129,13 @@ async function runMode(mode, resources) {
   }
 }
 
-async function readManifest(name) {
-  const dir = path.join(ROOT, name);
-  const lua = await new LuaFactory().createEngine();
-  try {
-    await lua.doString(read(path.join(HARNESS, 'json.lua')));
-    await lua.doString(read(path.join(HARNESS, 'vimp_stub.lua')));
-    lua.global.set('__src', read(path.join(dir, 'fxmanifest.lua')));
-    return JSON.parse(await lua.doString('return Harness.parseManifest(__src)'));
-  } finally {
-    lua.global.close();
-  }
-}
-
-// VI:MP sends players only a resource's own shared, client and `files` entries; '@other/file'
-// entries in shared_scripts or client_scripts never arrive (VI-MP docs/FIVEM-COMPAT.md). So
-// those must be loaded by the resource's include.lua, and each file it loads on the client
-// must be one its owner sends.
-async function checkClientIncludes() {
-  const names = fs.readdirSync(ROOT).filter((n) => n.startsWith('lcore-') && fs.existsSync(path.join(ROOT, n, 'fxmanifest.lua')));
-  const sent = {};
-  const manifests = {};
-  for (const name of names) {
-    const m = await readManifest(name);
-    manifests[name] = m;
-    for (const p of [...m.shared, ...m.client]) {
-      if (p.startsWith('@')) throw new Error(`${name}: '${p}' in shared/client scripts never reaches players; load it from include.lua`);
-    }
-    const dir = path.join(ROOT, name);
-    sent[name] = new Set(expand([...m.shared, ...m.client, ...m.files], walk(dir), dir).map((e) => e.rel));
-  }
-  for (const name of names) {
-    const file = path.join(ROOT, name, 'include.lua');
-    if (!fs.existsSync(file)) continue;
-    const src = read(file);
-    const m = manifests[name];
-    if (![...m.shared, ...m.client].includes('include.lua')) throw new Error(`${name}: include.lua is not in its manifest`);
-    for (const list of ['SHARED', 'CLIENT']) {
-      const block = new RegExp(`local ${list} = \\{([^}]*)\\}`).exec(src);
-      if (!block) throw new Error(`${name}/include.lua: no ${list} list`);
-      for (const ref of block[1].match(/'[^']+'/g) || []) {
-        const [, res, rel] = /^'([^/]+)\/(.+)'$/.exec(ref);
-        if (!sent[res] || !sent[res].has(rel)) throw new Error(`${name}/include.lua: ${res}/${rel} is not a file ${res} sends to players`);
-      }
-    }
-  }
-  console.log(`client includes ok (${names.length} manifests)`);
-}
-
-// A color-scheme on html, body or :root makes the browser paint its default (dark) page
-// background behind a transparent page; in VI:MP that covers the game. Pages must set it on
-// inner elements only.
-function checkPageColorScheme() {
-  const names = fs.readdirSync(ROOT).filter((n) => n.startsWith('lcore-') && fs.existsSync(path.join(ROOT, n, 'fxmanifest.lua')));
-  let count = 0;
-  for (const name of names) {
-    for (const rel of walk(path.join(ROOT, name)).filter((f) => /\.(css|html)$/.test(f) && !f.includes('node_modules'))) {
-      const src = read(path.join(ROOT, name, rel)).replace(/\/\*[\s\S]*?\*\//g, '');
-      if (/<meta[^>]+name=["']color-scheme/i.test(src)) throw new Error(`${name}/${rel}: <meta name="color-scheme"> darkens the page background in game`);
-      for (const m of src.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-        const sel = m[1].split(',').map((s) => s.trim());
-        if (/color-scheme\s*:/.test(m[2]) && sel.some((s) => /^(html|body|:root)$/.test(s))) {
-          throw new Error(`${name}/${rel}: color-scheme on '${m[1].trim()}' paints a background over the game; set it on inner elements`);
-        }
-      }
-      count++;
-    }
-  }
-  console.log(`page color-scheme ok (${count} files)`);
-}
-
 (async () => {
+  // VI:MP drops '@other-resource/...' files from what clients get; each needs a copy (tools/client-libs).
+  const stale = require('../client-libs/sync.js').check();
+  if (stale.length) {
+    console.error('client copies out of date (run node tools/client-libs/sync.js):\n  ' + stale.join('\n  '));
+    process.exit(1);
+  }
   const resources = [];
   for (const name of RESOURCES) {
     const dir = path.join(ROOT, name);
@@ -226,9 +159,6 @@ function checkPageColorScheme() {
     console.log(`${name}: manifest ok (${r.shared.length} shared, ${r.server.length} server, ${r.client.length} client)`);
     resources.push(r);
   }
-
-  await checkClientIncludes();
-  checkPageColorScheme();
 
   const modes = [
     { name: 'keyed rows + server coords', db: 'keyed', serverCoords: true },

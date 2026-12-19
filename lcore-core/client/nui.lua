@@ -1,6 +1,12 @@
 -- Bridges: client <-> server (RPC + pushes) and client <-> web page (NUI messages/callbacks).
 
 LCoreClient = LCoreClient or {}
+
+-- Also sends the line to the server window and its log file (F8 can't be copied from).
+function LCoreClient.Platform.trace(msg)
+    LCoreClient.Platform.log(msg)
+    pcall(TriggerServerEvent, 'lcore-core:trace', tostring(msg):sub(1, 300))
+end
 local RPC, Push, UI = {}, {}, {}
 LCoreClient.RPC, LCoreClient.Push, LCoreClient.UI = RPC, Push, UI
 
@@ -112,6 +118,11 @@ RegisterNUICallback('rpc', function(data, cb)
         return
     end
     RPC.call(data.name, data.payload, function(result) cb(result) end)
+end)
+
+RegisterNUICallback('uiLog', function(data, cb)
+    if type(data) == 'table' and type(data.text) == 'string' then LCoreClient.Platform.trace('page: ' .. data.text:sub(1, 200)) end
+    cb({ ok = true })
 end)
 
 RegisterNUICallback('close', function(_, cb)

@@ -312,6 +312,23 @@ LCore.Modules.register({
 })
 
 -- Clients report their own script errors (LCoreClient.reportError); limited per player.
+-- Client trace lines (spawn steps, the login page): printed to the server window, and so
+-- to server-logs\*.log, at most 120 a minute per player.
+local traces = {}
+RegisterNetEvent('lcore-core:trace', function(text)
+    local src = tonumber(source)
+    if not src or type(text) ~= 'string' then return end
+    local now = LCore.Platform.timer()
+    local t = traces[src]
+    if not t or now - t.start > 60000 then
+        t = { start = now, n = 0 }
+        traces[src] = t
+    end
+    t.n = t.n + 1
+    if t.n > 120 then return end
+    LCore.Log.info('trace', '%s (%d): %s', LCore.Platform.getName(src) or '?', src, text:sub(1, 300))
+end)
+
 RegisterNetEvent('lcore-core:clientError', function(owner, where, err)
     local src = tonumber(source)
     if not src then return end

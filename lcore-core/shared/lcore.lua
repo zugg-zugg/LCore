@@ -29,6 +29,15 @@ function LCore.isResult(v)
     return type(v) == 'table' and type(v.ok) == 'boolean'
 end
 
+-- A Lua function, or what VI:MP (like FiveM) hands over when a function is passed to an
+-- export from another resource: a table with __cfx_functionReference that can be called.
+function U.isCallable(v)
+    if type(v) == 'function' then return true end
+    if type(v) ~= 'table' then return false end
+    local mt = getmetatable(v)
+    return (mt ~= nil and mt.__call ~= nil) or v.__cfx_functionReference ~= nil
+end
+
 function U.trim(s)
     return (s:gsub('^%s+', ''):gsub('%s+$', ''))
 end

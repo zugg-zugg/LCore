@@ -316,13 +316,7 @@ function GetCurrentResourceName() return 'harness' end
 
 -- Resource files, kept in memory.
 H.files = {}
--- Saved files first, then the resource's file on disk (read by run.js), as on a server.
-function LoadResourceFile(res, path)
-    local saved = H.files[res .. '/' .. path]
-    if saved ~= nil then return saved end
-    if __readResourceFile and not path:find('..', 1, true) then return __readResourceFile(res, path) end
-    return nil
-end
+function LoadResourceFile(res, path) return H.files[res .. '/' .. path] end
 function SaveResourceFile(res, path, data, len)
     H.files[res .. '/' .. path] = data
     return true
@@ -344,13 +338,18 @@ end
 local crossCall
 
 -- Copies a value across resources: tables are copied, functions become references that
--- run as calls into `owner`. As on VI:MP 0.3.5, a reference is a callable table, not a
--- function, so code that only accepts type 'function' fails here as it does in game.
+-- run as calls into `owner`. As in VI:MP (prelude.lua) and FiveM, a function arrives as a
+-- callable table holding __cfx_functionReference, not as a Lua function.
+local refCount = 0
 local function crossCopy(v, owner, seen)
     local t = type(v)
     if t == 'function' then
-        return setmetatable({}, { __call = function(_, ...) return crossCall(owner, 'function reference', v, ...) end })
+        refCount = refCount + 1
+        return setmetatable({ __cfx_functionReference = owner .. ':' .. refCount }, {
+            __call = function(_, ...) return crossCall(owner, 'function reference', v, ...) end,
+        })
     end
+    if t == 'table' and getmetatable(v) and getmetatable(v).__call then return v end
     if t ~= 'table' then return v end
     seen = seen or {}
     if seen[v] then return seen[v] end

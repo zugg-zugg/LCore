@@ -370,6 +370,15 @@ end)
 
 -- Web page callbacks ----------------------------------------------------------------------
 
+-- Page diagnostics, printed in the server window by lcore-core (lcore-core:trace).
+E.onNui('uiTrace', function(data)
+    if type(data.text) == 'string' then
+        E.log('page: ' .. data.text:sub(1, 280))
+        pcall(TriggerServerEvent, 'lcore-core:trace', 'chat page: ' .. data.text:sub(1, 280))
+    end
+    return { ok = true }
+end)
+
 E.onNui('ready', function()
     state.uiReady = true
     sendInit()
@@ -487,3 +496,6 @@ E.thread(function()
         end
     end
 end)
+
+-- F8: `chat_screencheck` reports what the chat page has over the screen.
+RegisterCommand('chat_screencheck', function() E.nui('screenCheck', {}) end, false)

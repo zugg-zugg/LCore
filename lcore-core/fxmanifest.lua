@@ -4,7 +4,7 @@ lua54 'yes'
 
 name 'lcore-core'
 description 'LCore core: accounts, characters, sessions, roles, logs, timed actions and the shared UI shell for VI:MP'
-version '1.0.0'
+version '1.1.6'
 
 -- Load order matters: namespace, then config, then shared helpers.
 -- Feature modules run in their own lcore-* resources and include the files they need from

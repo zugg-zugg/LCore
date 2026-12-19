@@ -69,10 +69,15 @@
 
     <div id="view-create" class="view card">
       <div class="view-head">
-        <h2>New character</h2>
-        <button type="button" class="btn ghost" id="btn-create-back">Back</button>
+        <div>
+          <h2>New character</h2>
+          <p class="muted" id="create-step-sub"></p>
+        </div>
+        <button type="button" class="btn ghost" id="btn-create-back">Cancel</button>
       </div>
+      <nav id="create-steps" class="segmented create-steps"></nav>
       <form id="create-form" autocomplete="off" novalidate>
+        <div class="create-step" data-step="identity">
         <div class="row">
           <label class="field">
             <span>First name</span>
@@ -114,7 +119,9 @@
             <small class="field-error"></small>
           </label>
         </div>
-        <h4 class="form-section" data-part="looks">What others see <em class="muted">on /examine</em></h4>
+        </div>
+        <div class="create-step" data-step="looks">
+        <h4 class="form-section first" data-part="looks">What others see <em class="muted">on /examine</em></h4>
         <label class="field" data-part="shortDescription">
           <span>At a glance <em class="count muted" data-count="shortDescription"></em></span>
           <input name="shortDescription" placeholder="Tall, wiry, sun-bleached hair and a nervous smile">
@@ -131,14 +138,21 @@
           <button type="button" class="btn ghost small" id="btn-attr-add">+ Add a mark</button>
           <small class="field-error" data-for="attributes"></small>
         </div>
-        <h4 class="form-section">Story</h4>
+        </div>
+        <div class="create-step" data-step="story">
+        <h4 class="form-section first">Story</h4>
         <label class="field">
           <span>Background story <em id="story-count" class="muted"></em></span>
           <textarea name="backstory" rows="7" placeholder="Where does your character come from? What brought them here?"></textarea>
           <small class="field-error"></small>
         </label>
+        </div>
         <p id="create-msg" class="msg" role="alert"></p>
-        <button id="create-submit" class="btn primary block" type="submit">Create character</button>
+        <div class="create-nav">
+          <button type="button" class="btn ghost" id="create-prev">Back</button>
+          <button type="button" class="btn primary" id="create-next">Next</button>
+          <button id="create-submit" class="btn primary" type="submit">Create and choose a look</button>
+        </div>
       </form>
     </div>
 

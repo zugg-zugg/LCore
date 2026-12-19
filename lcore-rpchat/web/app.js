@@ -2015,7 +2015,43 @@
 
   // Messages from the client script ----------------------------------------------------------------
 
+  // What covers the screen: the kit's stylesheets loaded or not, and the element at the
+  // centre and corners of the screen. Sent to the server window (lcore-core trace).
+  function screenCheck(when) {
+    const root = getComputedStyle(document.documentElement);
+    const probe = document.createElement('div');
+    probe.className = 'hidden';
+    document.body.appendChild(probe);
+    const controls = getComputedStyle(probe).display === 'none';
+    probe.remove();
+    const at = (x, y) => {
+      const e = document.elementFromPoint(x, y);
+      if (!e || e === document.documentElement || e === document.body) return 'nothing';
+      const r = e.getBoundingClientRect();
+      const s = getComputedStyle(e);
+      return `${e.tagName.toLowerCase()}#${e.id}.${String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className).slice(0, 40)} ${Math.round(r.width)}x${Math.round(r.height)} bg ${s.backgroundColor} op ${s.opacity} vis ${s.visibility}`;
+    };
+    const w = innerWidth, h = innerHeight;
+    post('uiTrace', { text: `${when}: kit ${root.getPropertyValue('--lc-pink').trim() ? 'yes' : 'NO'}, controls ${controls ? 'yes' : 'NO'}, window ${w}x${h}` });
+    const paint = (e) => { const c = getComputedStyle(e); return `bg ${c.backgroundColor}${c.backgroundImage !== 'none' ? ' +image' : ''} shadow ${c.boxShadow === 'none' ? 'none' : 'yes'} filter ${c.backdropFilter || 'none'} scheme ${c.colorScheme}`; };
+    post('uiTrace', { text: `${when}: html ${paint(document.documentElement)} | body ${paint(document.body)}` });
+    // Anything big and visible, including layers the mouse passes through.
+    const big = [...document.body.querySelectorAll('*')].filter((e) => {
+      const r = e.getBoundingClientRect();
+      const c = getComputedStyle(e);
+      return r.width * r.height > w * h * 0.25 && c.display !== 'none' && c.visibility !== 'hidden' && Number(c.opacity) > 0;
+    }).slice(0, 6);
+    for (const e of big) {
+      const r = e.getBoundingClientRect();
+      post('uiTrace', { text: `${when}: big ${e.tagName.toLowerCase()}#${e.id}.${String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className).slice(0, 40)} ${Math.round(r.width)}x${Math.round(r.height)} ${paint(e)} op ${getComputedStyle(e).opacity}` });
+    }
+    if (!big.length) post('uiTrace', { text: `${when}: no big visible elements` });
+    post('uiTrace', { text: `${when}: centre ${at(w / 2, h / 2)}` });
+    post('uiTrace', { text: `${when}: top-left ${at(20, 20)} | bottom-right ${at(w - 20, h - 20)}` });
+  }
+
   function init(p) {
+    if (!S.cfg) setTimeout(() => screenCheck('after start'), 3000);
     const first = !S.cfg;
     S.cfg = p.config;
     S.myId = Number(p.config.you);
@@ -2049,6 +2085,7 @@
         break;
       case 'presence': onPresence(p); break;
       case 'help': if (S.cfg) openHelp(p.entries); break;
+      case 'screenCheck': screenCheck('asked'); break;
       case 'state':
         S.frequency = p.frequency || null;
         if (S.cfg) updatePlaceholder();

@@ -14,10 +14,97 @@ local function actorName(src)
     return (LCore.Platform.getName(src) or '?') .. '#' .. src
 end
 
+local Admin = LCore.Admin
+
 LCore.Modules.register({
     name = 'admin',
     dependsOn = { 'characters' },
+    migrations = {
+        {
+            version = 1,
+            name = 'staff_tools',
+            up = {
+                [[CREATE TABLE IF NOT EXISTS lcore_admin_bans (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    account_id INTEGER NULL,
+                    license TEXT NULL,
+                    name TEXT NULL,
+                    reason TEXT NOT NULL,
+                    staff_account INTEGER NULL,
+                    staff_name TEXT NULL,
+                    created_at INTEGER NOT NULL,
+                    expires_at INTEGER NULL,
+                    lifted_at INTEGER NULL,
+                    lifted_by TEXT NULL
+                )]],
+                [[CREATE TABLE IF NOT EXISTS lcore_admin_ban_identifiers (
+                    ban_id INTEGER NOT NULL,
+                    identifier TEXT NOT NULL,
+                    PRIMARY KEY (ban_id, identifier)
+                )]],
+                [[CREATE TABLE IF NOT EXISTS lcore_admin_records (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    kind TEXT NOT NULL,
+                    account_id INTEGER NULL,
+                    license TEXT NULL,
+                    name TEXT NULL,
+                    text TEXT NOT NULL,
+                    staff_account INTEGER NULL,
+                    staff_name TEXT NULL,
+                    created_at INTEGER NOT NULL
+                )]],
+                [[CREATE TABLE IF NOT EXISTS lcore_admin_tickets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    account_id INTEGER NULL,
+                    license TEXT NULL,
+                    name TEXT NULL,
+                    title TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    severity INTEGER NOT NULL,
+                    body TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    claimed_by INTEGER NULL,
+                    claimed_name TEXT NULL,
+                    response TEXT NULL,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    closed_at INTEGER NULL
+                )]],
+                [[CREATE TABLE IF NOT EXISTS lcore_admin_help (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT '',
+                    content TEXT NOT NULL DEFAULT '',
+                    position INTEGER NOT NULL,
+                    hidden INTEGER NOT NULL DEFAULT 0,
+                    deleted_at INTEGER NULL,
+                    updated_by TEXT NULL,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                )]],
+                'CREATE INDEX IF NOT EXISTS idx_lcore_admin_ban_ids ON lcore_admin_ban_identifiers (identifier)',
+                'CREATE INDEX IF NOT EXISTS idx_lcore_admin_bans_account ON lcore_admin_bans (account_id)',
+                'CREATE INDEX IF NOT EXISTS idx_lcore_admin_records_account ON lcore_admin_records (account_id)',
+                'CREATE INDEX IF NOT EXISTS idx_lcore_admin_tickets_status ON lcore_admin_tickets (status)',
+                'CREATE INDEX IF NOT EXISTS idx_lcore_admin_tickets_account ON lcore_admin_tickets (account_id)',
+            },
+        },
+    },
+    onStop = function()
+        Admin.Tickets.stopReminders()
+    end,
     onStart = function()
+        LCore.Logs.define('admin:banned', { severity = 'high', retainDays = 0 })
+        LCore.Logs.define('admin:unbanned', { severity = 'notice', retainDays = 0 })
+        LCore.Logs.define('tickets:*', { retainDays = 90 })
+        LCore.Logs.define('help:*', { retainDays = 90 })
+        Admin.startBans()
+        Admin.Mod.commands()
+        Admin.Tickets.commands()
+        Admin.Help.commands()
+        Admin.registerPanel()
+        Admin.Tickets.startReminders()
+        LCore.Hooks.on('account:login', function(src, session) Admin.checkLogin(src, session) end)
         local Commands = LCore.Commands
         -- The command exists always; it answers when its module is not running.
         local function adminIf(module, name, opts, handler)

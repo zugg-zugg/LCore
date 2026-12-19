@@ -83,7 +83,7 @@ LCore.Config.Server = {
     -- Server-to-player questions (RPC.ask): how long to wait for the answer.
     askTimeoutMs = 10000,
 
-    -- Timed actions (progress bar, cancel on move or X).
+    -- Timed actions (progress bar, cancel on move, Backspace or Esc).
     actions = {
         checkMs = 250,
         moveTolerance = 1.5,          -- metres

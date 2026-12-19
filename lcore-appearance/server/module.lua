@@ -48,6 +48,35 @@ local function decodeChoices(raw)
     return out
 end
 
+-- The base person's own outfit as the game rolled it: [{h = hash, v = variant}]. Kept so the
+-- same face, skin and clothes come back at every spawn instead of a new random roll.
+function A.cleanBase(raw)
+    local list = raw
+    if type(raw) == 'string' then
+        if raw == '' then return nil end
+        local good, data = pcall(json.decode, raw)
+        if not good then return nil end
+        list = data
+    end
+    if type(list) ~= 'table' then return nil end
+    local out = {}
+    for i, it in ipairs(list) do
+        if i > 64 then break end
+        local h = type(it) == 'table' and math.tointeger(tonumber(it.h))
+        if h and h >= 0 and h <= 0xFFFFFFFF then
+            local v = math.tointeger(tonumber(it.v)) or 0
+            out[#out + 1] = { h = h, v = math.max(0, math.min(0xFFFFFFFF, v)) }
+        end
+    end
+    return #out > 0 and out or nil
+end
+
+local function decodeBody(raw)
+    if type(raw) ~= 'string' or raw == '' then return {} end
+    local good, data = pcall(json.decode, raw)
+    return good and LCore.Body.clean(data) or {}
+end
+
 local function encodeChoices(choices)
     local out = {}
     for slot, hash in pairs(choices) do out[hexOf(slot)] = hash end
@@ -55,12 +84,14 @@ local function encodeChoices(choices)
 end
 
 function A.get(characterId)
-    local row = DB.single('SELECT model, choices, locked FROM lcore_appearance_looks WHERE character_id = ?', { characterId })
+    local row = DB.single('SELECT model, choices, locked, base, body FROM lcore_appearance_looks WHERE character_id = ?', { characterId })
     if not row then return nil end
     return {
         model = (row.model ~= nil and row.model ~= '') and row.model or nil,
         choices = decodeChoices(row.choices) or {},
         locked = U.toInteger(row.locked) == 1,
+        base = A.cleanBase(row.base),
+        body = decodeBody(row.body),
     }
 end
 
@@ -147,10 +178,20 @@ local function validate(model, choices, sex)
     return ok()
 end
 
-function A.save(characterId, model, choices, locked)
-    DB.exec([[INSERT OR REPLACE INTO lcore_appearance_looks (character_id, model, choices, locked, updated_at)
-              VALUES (?, ?, ?, ?, ?)]],
-        { characterId, model or '', json.encode(encodeChoices(choices)), locked and 1 or 0, U.now() })
+function A.save(characterId, model, choices, locked, base, body)
+    DB.exec([[INSERT OR REPLACE INTO lcore_appearance_looks (character_id, model, choices, locked, base, body, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?)]],
+        { characterId, model or '', json.encode(encodeChoices(choices)), locked and 1 or 0,
+          base and json.encode(base) or '', next(body or {}) and json.encode(body) or '', U.now() })
+end
+
+-- Everyone else sees this body through the state bag (client/body.lua applies it).
+local BODY_BAG = 'lcoreBody'
+function A.shareBody(src, ch, shape)
+    if not LCore.Body.enabled() or not src then return end
+    if ch == nil then return LCore.Platform.setState(src, BODY_BAG, nil) end
+    local final, scale = LCore.Body.final(shape, ch.height, ch.weight)
+    LCore.Platform.setState(src, BODY_BAG, { shape = final, scale = scale })
 end
 
 -- Lets a playing character edit their look once (staff, or later a barber or surgeon).
@@ -178,6 +219,14 @@ LCore.Modules.register({
                 )]],
             },
         },
+        {
+            version = 2,
+            name = 'base_and_body',
+            up = {
+                [[ALTER TABLE lcore_appearance_looks ADD COLUMN base TEXT NOT NULL DEFAULT '']],
+                [[ALTER TABLE lcore_appearance_looks ADD COLUMN body TEXT NOT NULL DEFAULT '']],
+            },
+        },
     },
     onStart = function()
         local Hooks, RPC, Commands = LCore.Hooks, LCore.RPC, LCore.Commands
@@ -185,7 +234,8 @@ LCore.Modules.register({
         Hooks.on('character:spawn', function(spawn, src, ch)
             local look = A.get(ch.id)
             if look and look.model then spawn.model = look.model end
-            spawn.appearance = { choices = look and encodeChoices(look.choices) or {} }
+            spawn.appearance = { choices = look and encodeChoices(look.choices) or {}, base = look and look.base or nil }
+            A.shareBody(src, ch, look and look.body)
             if not (look and look.locked) then
                 spawn.appearance.creator = true
                 editing[src] = true
@@ -199,6 +249,32 @@ LCore.Modules.register({
 
         Hooks.on('character:unloaded', function(src)
             editing[src] = nil
+            A.shareBody(src, nil)
+        end)
+
+        -- Staff changed height or weight: everyone sees the new body.
+        Hooks.on('character:updated', function(characterId, changed)
+            if type(changed) ~= 'table' or not (changed.height ~= nil or changed.weight ~= nil) then return end
+            local src = LCore.Sessions.findByCharacter(characterId)
+            src = src and src.src
+            local ch = src and LCore.Characters.get(characterId)
+            local look = ch and A.get(characterId)
+            if ch then A.shareBody(src, ch, look and look.body) end
+        end)
+
+        -- A look saved before bases were kept: the first spawn after the update keeps what the
+        -- game rolled from then on.
+        RPC.register('appearance:pinBase', {
+            stage = 'playing',
+            rate = { max = 2, per = 60000 },
+            schema = { base = { type = 'string', max = 6000 } },
+        }, function(src, session, p)
+            local look = A.get(session.character.id)
+            if not look or not look.locked or look.base then return err('not_needed', 'Nothing to keep.') end
+            local base = A.cleanBase(p.base)
+            if not base then return err('bad_base', 'Bad appearance data.') end
+            DB.exec('UPDATE lcore_appearance_looks SET base = ? WHERE character_id = ?', { json.encode(base), session.character.id })
+            return ok()
         end)
 
         -- The creator asks for its options; the player moves to a private bucket meanwhile.
@@ -210,7 +286,17 @@ LCore.Modules.register({
             local model = look and look.model or nil
             -- A new character starts as the first person of their sex, not as whoever they are now.
             if not model and #opts.people > 0 then model = opts.people[1].key end
-            opts.current = { model = model, choices = look and encodeChoices(look.choices) or {} }
+            opts.current = {
+                model = model,
+                choices = look and encodeChoices(look.choices) or {},
+                base = look and look.model == model and look.base or nil,
+                body = look and look.body or {},
+            }
+            if LCore.Body.enabled() then
+                opts.body = LCore.Body.view()
+                opts.body.height = session.character.height
+                opts.body.weight = session.character.weight
+            end
             return ok(opts)
         end)
 
@@ -221,6 +307,8 @@ LCore.Modules.register({
             schema = {
                 model = { type = 'string', max = 20, optional = true },
                 choices = { type = 'string', max = 4000 },
+                base = { type = 'string', max = 6000, optional = true },
+                body = { type = 'string', max = 3000, optional = true },
             },
         }, function(src, session, p)
             if not editing[src] then return err('locked', 'Your appearance is locked.') end
@@ -229,7 +317,10 @@ LCore.Modules.register({
             if not choices then return err('bad_choices', 'Bad appearance data.') end
             local valid = validate(model, choices, session.character.sex)
             if not valid.ok then return valid end
-            A.save(session.character.id, model, choices, cfg().lockAfterCreation ~= false)
+            local base = A.cleanBase(p.base)
+            local body = decodeBody(p.body)
+            A.save(session.character.id, model, choices, cfg().lockAfterCreation ~= false, base, body)
+            A.shareBody(src, session.character, body)
             editing[src] = nil
             LCore.Platform.setBucket(src, LCore.Config.Server.spawn.bucket or 0)
             LCore.Log.info('appearance', '%s (%d) saved the look of #%d', session.username or '?', src, session.character.id)

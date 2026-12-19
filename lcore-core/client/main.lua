@@ -120,10 +120,10 @@ local function startPositionReports()
     end)
 end
 
-local function enterWorld(character)
+local function enterWorld(character, seq)
     state.stage = 'playing'
     state.character = character
-    UI.send('characters:hide', {})
+    UI.send('characters:hide', { seq = seq })
     UI.focus(false)
     UI.send('hud:visible', { visible = true })
     startPositionReports()
@@ -181,17 +181,36 @@ local function dress(data)
     while dressedToken ~= token and dresser and GetGameTimer() < deadline do Wait(50) end
 end
 
+local spawnSeq = 0
+
 Push.on('character:spawn', function(data)
-    CreateThread(function()
-        UI.send('characters:spawning', {})
-        dress(data)
-        P.teleport(data.position)
-        Wait(250)
+    spawnSeq = spawnSeq + 1
+    local my, began, entered = spawnSeq, GetGameTimer(), false
+    local function step(text) P.trace(('spawn: %s (%d ms)'):format(text, GetGameTimer() - began)) end
+    local function enter(why)
+        if spawnSeq ~= my or entered then return end
+        entered = true
+        P.screenIn()
         isolate(false)
-        enterWorld(data.character)
-        if LCoreClient.Life then LCoreClient.Life.start(data) end
+        enterWorld(data.character, my)
+        step('in the world' .. (why and (', ' .. why) or ''))
+        -- Sent again in case a late message put the loading screen back.
+        SetTimeout(1500, function() if spawnSeq == my and state.stage == 'playing' then UI.send('characters:hide', { seq = my }) end end)
+        if LCoreClient.Life then pcall(LCoreClient.Life.start, data) end
         -- Resources react once the character is in the world (the creator opens here).
         TriggerEvent('lcore:character:entered', data)
+    end
+    -- Watchdog: whatever hangs, the player is in the world after 30 s.
+    SetTimeout(30000, function() enter('after the 30 s limit') end)
+    CreateThread(function()
+        UI.send('characters:spawning', { seq = my })
+        step('dressing')
+        local okDress, e1 = pcall(dress, data)
+        step(okDress and 'dressed' or ('dressing failed: ' .. tostring(e1)))
+        local okMove, e2 = pcall(P.teleport, data.position)
+        step(okMove and ('moved, arrived ' .. tostring(e2)) or ('teleport failed: ' .. tostring(e2)))
+        Wait(250)
+        enter()
     end)
 end)
 
@@ -293,3 +312,12 @@ CreateThread(function()
     isolate(true)
     requestSession(0)
 end)
+
+-- F8: `lcore_ui_reset` clears the login/loading screen and gives the mouse back to the game.
+RegisterCommand('lcore_ui_reset', function()
+    if state.stage ~= 'playing' then return P.trace('ui reset: not playing yet (stage ' .. tostring(state.stage) .. ')') end
+    UI.send('characters:hide', { seq = spawnSeq })
+    UI.focus(false)
+    P.screenIn()
+    P.trace('ui reset: loading screen cleared')
+end, false)

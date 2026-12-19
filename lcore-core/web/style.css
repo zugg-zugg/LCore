@@ -52,11 +52,9 @@ html, body {
   overflow: hidden;
   user-select: none;
 }
+html { color-scheme: normal; }
+body { color-scheme: var(--lc-scheme); }
 
-/* Built-in controls (inputs, selects, scrollbars) follow the theme. Never set color-scheme on
-   html or body: VI:MP draws pages into the game, and a dark scheme on the root makes the
-   browser fill the whole page with its default dark background, hiding the game. */
-body * { color-scheme: var(--lc-scheme); }
 
 #app { position: fixed; inset: 0; zoom: var(--scale); }
 .hidden { display: none !important; }
@@ -216,6 +214,14 @@ button.link:hover { text-decoration: underline; }
 #view-create { width: 720px; max-width: 100%; max-height: calc(100vh - 80px); display: none; flex-direction: column; }
 #view-create.active { display: flex; }
 #create-form { overflow-y: auto; margin: 0 -10px; padding: 0 10px; min-height: 0; }
+.create-steps { margin-bottom: 14px; align-self: flex-start; }
+.create-steps button { white-space: nowrap; }
+.create-steps button.done { color: var(--strong); }
+.create-step { display: none; }
+.create-step.active { display: block; }
+.form-section.first { border-top: none; padding-top: 0; margin-top: 0; }
+.create-nav { display: flex; justify-content: space-between; gap: 10px; margin-top: 6px; }
+.create-nav .btn.primary { margin-left: auto; }
 #screen[data-view=create] .brand, #screen[data-view=create] .footer { display: none; }
 #create-form textarea[name=longDescription] { min-height: 80px; }
 .view.wide { width: min(980px, 100%); }
@@ -389,6 +395,10 @@ button.link:hover { text-decoration: underline; }
 .cr-grid button.wide { grid-column: span 2; }
 .cr-grid button.active { background: var(--lc-selected); color: var(--lc-ink); border-color: transparent; font-weight: 600; }
 .cr-chips { flex-wrap: wrap; margin-bottom: 8px; }
+.cr-body-row { display: grid; grid-template-columns: 1fr 1.4fr 40px; align-items: center; gap: 10px; font-size: 13px; color: var(--row); margin: 6px 0; }
+.cr-body-row input { width: 100%; }
+.cr-body-row .now { color: var(--muted); font-size: 12px; text-align: right; }
+.cr-reroll { margin-bottom: 10px; }
 .cr-chips button { flex: 0 0 auto; padding: 5px 12px; font-size: 13px; }
 .cr-note { color: var(--muted); font-size: 12px; margin: 0 0 12px; line-height: 1.45; }
 .cr-actions { position: absolute; top: 18px; right: 18px; display: flex; gap: 8px; align-items: center; padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--pill); box-shadow: var(--lc-shine); }

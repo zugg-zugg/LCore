@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<!-- lcore-admin staff panel. Ported from Dashing's dashing_admin (ui/), used with his permission. -->
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <title>Staff</title>
+    <link rel="stylesheet" href="nui://lcore-ui/kit/lcore.css">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="app" class="hidden">
+        <div class="frame">
+            <header class="bar">
+                <div class="brand">
+                    <div class="eyebrow" id="eyebrow">Staff</div>
+                    <div class="title" id="title">Staff Panel</div>
+                </div>
+                <nav class="tabs" id="tabs"></nav>
+                <div class="who" id="who"></div>
+                <button class="x" id="close" title="Close">✕</button>
+            </header>
+            <main class="cols">
+                <section class="panel left" id="left"></section>
+                <section class="panel right" id="right"></section>
+            </main>
+            <footer class="foot">
+                <div class="hint" id="hint"></div>
+                <div class="keys"><span class="key">ESC</span><span>Close</span></div>
+            </footer>
+        </div>
+        <div class="modal hidden" id="modal"></div>
+        <div class="toast" id="toast"></div>
+    </div>
+    <script src="nui://lcore-ui/kit/lcore.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>

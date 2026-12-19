@@ -13,6 +13,12 @@
 }
 [data-theme="light"] { --panel-flat: #FBF9FF; }
 
+/* Safety net if lcore-ui's kit fails to load: nothing hidden shows, and icons stay small
+   (zero specificity, so every kit rule still wins). */
+:where(html, body) { background: transparent; }
+:where(.hidden) { display: none !important; }
+:where(svg) { width: 1em; height: 1em; }
+
 /* Speaker name colours, one per speaker: pastels on dark glass, deeper tones on light. */
 :root, [data-theme="dark"] {
   --nc-0: #FFB3D4; --nc-1: #8FD3FF; --nc-2: #C9B8FF; --nc-3: #FFD49A; --nc-4: #9FE6C8;
@@ -449,3 +455,4 @@ body.theme-clear .preview-chat { border-color: transparent; box-shadow: none; }
   .settings-nav button span { display: none; }
   .settings-main { padding: 14px 18px; }
 }
+:where(html){color-scheme:normal}

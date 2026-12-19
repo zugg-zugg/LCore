@@ -11,10 +11,12 @@ LCoreUI.Config = {
     interact = {
         enabled = true,
         keys = { select = 'E', up = 'UP', down = 'DOWN' },
-        scroll = { up = 'INPUT_CURSOR_SCROLL_UP', down = 'INPUT_CURSOR_SCROLL_DOWN' },
-        -- Controls blocked while the menu shows, so E and the wheel don't also do their game action.
-        block = { 'INPUT_CONTEXT', 'INPUT_WEAPON_WHEEL_NEXT', 'INPUT_WEAPON_WHEEL_PREV',
-            'INPUT_SELECT_NEXT_WEAPON', 'INPUT_SELECT_PREV_WEAPON' },
+        -- The mouse wheel reaches GTA VI as these (found with /keyprobe). Read before they are blocked.
+        scroll = { up = 'INPUT_PREV_WEAPON', down = 'INPUT_NEXT_WEAPON' },
+        -- Controls blocked while the menu shows, so E, the wheel and the arrows don't also do their
+        -- game action (Up opens the phone, Down drops the weapon).
+        block = { 'INPUT_CONTEXT', 'INPUT_TALK', 'INPUT_DETONATE', 'INPUT_QUICK_USE_ITEM', 'INPUT_PHONE',
+            'INPUT_WEAPON_SPECIAL', 'INPUT_DROP_WEAPON', 'INPUT_PREV_WEAPON', 'INPUT_NEXT_WEAPON' },
         radius = 1.5,          -- metres to use a point
         showDistance = 6.0,    -- metres to show its dot
         scanMs = 250,
@@ -37,8 +39,15 @@ LCoreUI.Config = {
         progress = { bottom = 0.14 },
     },
 
-    -- Timed actions: the key that stops one (also /cancel).
-    actions = { cancelKey = 'X' },
+    -- Timed actions: the keys that stop one (also /cancel). X is jump in GTA VI, so Backspace and
+    -- Esc. While an action runs (and blockAfterMs after) Esc doesn't open the pause menu and the
+    -- blockWhileBusy controls are off (Backspace is also reload and a light melee kick).
+    actions = {
+        cancelKeys = { 'BACK', 'ESCAPE' },
+        blockPause = true,
+        blockWhileBusy = { 'INPUT_RELOAD', 'INPUT_MELEE_ATTACK_LIGHT' },
+        blockAfterMs = 600,
+    },
 
     -- /coords: when the clipboard is blocked, open a box to copy from by hand.
     copy = { focusFallback = true },

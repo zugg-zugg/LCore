@@ -3,8 +3,8 @@ game 'common'
 lua54 'yes'
 
 name 'lcore-devtools'
-description 'LCore developer tools: the appearance lab (/lab), /coords, /diag, /notifytest and /interactdemo. Leave it out on a live server.'
-version '1.0.0'
+description 'LCore developer tools: the appearance lab (/lab), /coords, /diag, /keyprobe, /notifytest and /interactdemo. Leave it out on a live server.'
+version '1.1.2'
 
 dependencies { 'lcore-core', 'lcore-ui' }
 
@@ -34,4 +34,5 @@ server_scripts {
 client_scripts {
     'client/applab.lua',
     'client/tools.lua',
+    'client/keyprobe.lua',
 }

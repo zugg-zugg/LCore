@@ -4,7 +4,7 @@ lua54 'yes'
 
 name 'lcore-ui'
 description 'LCore UI: the shared kit (light and dark), the HUD (interaction menu, notifications, progress bar) and the theme switch'
-version '1.2.0'
+version '1.3.2'
 
 -- The kit and the HUD are based on Dashing's dashing_utils UI, used with his permission (see CREDITS).
 --

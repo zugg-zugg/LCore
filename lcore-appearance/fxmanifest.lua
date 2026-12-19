@@ -4,13 +4,14 @@ lua54 'yes'
 
 name 'lcore-appearance'
 description 'LCore appearance: character looks, the creator and the look lock'
-version '1.0.0'
+version '1.1.3'
 
 dependencies { 'lcore-core' }
 
 shared_scripts {
     'include.lua',
     'config.lua',
+    'shared/body.lua',
 }
 
 server_scripts {
@@ -29,9 +30,13 @@ server_scripts {
     'data/people.lua',
     'server/module.lua',
     'server/api.lua',
+
+    '@lcore-core/tests/framework.lua',
+    'tests/test_*.lua',
 }
 
 client_scripts {
     'client/outfit.lua',
+    'client/body.lua',
     'client/appearance.lua',
 }

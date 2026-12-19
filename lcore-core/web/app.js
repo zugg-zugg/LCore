@@ -100,7 +100,12 @@
 
   // ---------------------------------------------------------------- screens
 
+  // Every loading/login screen change is written to F8 (client/nui.lua 'uiLog') to trace
+  // what the page did and why.
+  function uiLog(text) { if (!DEV) post('uiLog', { text: String(text).slice(0, 200) }); }
+
   function showScreen(name) {
+    uiLog(`screen ${$('#screen').dataset.view || 'none'} -> ${name || 'none'} (stage ${state.stage || '?'})`);
     $('#screen').classList.toggle('hidden', !name);
     $('#screen').dataset.view = name || '';
     for (const v of $$('#screen .view')) v.classList.toggle('active', v.id === 'view-' + name);
@@ -256,9 +261,6 @@
     }
   }
 
-  // The loading screen goes up before the request: the server pushes the spawn before it
-  // answers, and the game can hide the screen before this answer reaches the page, so showing
-  // it after the answer could cover the world for good.
   async function playCharacter(c, btn) {
     btn.disabled = true;
     showScreen('spawning');
@@ -369,6 +371,44 @@
     textCount('longDescription');
   }
 
+  // Creating a character goes step by step; after the last one the look is chosen in the
+  // world (lcore-appearance's creator), before the character is let loose.
+  const CREATE_STEPS = [['identity', 'Identity', 'Who they are'], ['looks', 'Looks', 'What others notice'], ['story', 'Story', 'Where they come from']];
+  const STEP_FIELDS = {
+    identity: ['firstName', 'lastName', 'age', 'sex', 'nationality', 'height', 'weight'],
+    looks: ['shortDescription', 'longDescription', 'attributes'],
+    story: ['backstory'],
+  };
+
+  function createSteps() {
+    return CREATE_STEPS.filter(([id]) => id !== 'looks' || ['shortDescription', 'longDescription', 'attributes'].some(partOn));
+  }
+
+  function goStep(i) {
+    const steps = createSteps();
+    state.createStep = Math.max(0, Math.min(steps.length - 1, i));
+    const [id, , sub] = steps[state.createStep];
+    for (const el of $$('.create-step')) el.classList.toggle('active', el.dataset.step === id);
+    $('#create-steps').replaceChildren(...steps.map(([sid, label], n) => h('button', {
+      type: 'button', text: `${n + 1}. ${label}`,
+      class: [n === state.createStep ? 'active' : '', n < state.createStep ? 'done' : ''].join(' ').trim(),
+      onclick: () => { if (n < state.createStep || validateCreate(steps[state.createStep][0])) goStep(n); },
+    })));
+    $('#create-step-sub').textContent = `Step ${state.createStep + 1} of ${steps.length} \u00B7 ${sub}`;
+    const last = state.createStep === steps.length - 1;
+    $('#create-prev').style.visibility = state.createStep === 0 ? 'hidden' : 'visible';
+    $('#create-next').classList.toggle('hidden', last);
+    $('#create-submit').classList.toggle('hidden', !last);
+    setMsg('#create-msg', '');
+    $('#create-form').scrollTop = 0;
+  }
+
+  function nextStep() {
+    const steps = createSteps();
+    if (!validateCreate(steps[state.createStep][0])) return;
+    goStep(state.createStep + 1);
+  }
+
   function showCreate() {
     const form = $('#create-form');
     form.reset();
@@ -391,6 +431,7 @@
     for (const e of $$('.field-error', form)) e.textContent = '';
     setMsg('#create-msg', '');
     storyCount();
+    goStep(0);
     showScreen('create');
     setTimeout(() => form.firstName.focus(), 50);
   }
@@ -422,7 +463,8 @@
     return null;
   }
 
-  function validateCreate() {
+  // stepId: check only that step's fields (the server re-checks everything).
+  function validateCreate(stepId) {
     const form = $('#create-form');
     const v = state.config.validation;
     const errors = {};
@@ -446,12 +488,20 @@
     for (const key of ['shortDescription', 'longDescription']) {
       if (partOn(key) && [...form[key].value.trim()].length > cc[key].max) errors[key] = `At most ${cc[key].max} characters.`;
     }
-    for (const k of ['firstName', 'lastName', 'age', 'sex', 'nationality', 'height', 'weight', 'shortDescription', 'longDescription', 'attributes', 'backstory']) setFieldError(k, errors[k]);
-    return !Object.values(errors).some(Boolean);
+    const keys = stepId ? STEP_FIELDS[stepId] : Object.values(STEP_FIELDS).flat();
+    for (const k of keys) setFieldError(k, errors[k]);
+    if (!stepId) {
+      const steps = createSteps();
+      const bad = steps.findIndex(([id]) => STEP_FIELDS[id].some((k) => errors[k]));
+      if (bad >= 0) { goStep(bad); for (const k of STEP_FIELDS[steps[bad][0]]) setFieldError(k, errors[k]); return false; }
+      return true;
+    }
+    return !keys.some((k) => errors[k]);
   }
 
   async function submitCreate(ev) {
     ev.preventDefault();
+    if (state.createStep < createSteps().length - 1) return nextStep();
     if (!validateCreate()) return;
     const form = $('#create-form');
     const btn = $('#create-submit');
@@ -473,15 +523,27 @@
     btn.disabled = false;
     if (!res.ok) {
       setMsg('#create-msg', res.message || 'Could not create the character.');
-      if (res.details?.field) setFieldError(res.details.field, res.message);
+      if (res.details?.field) {
+        const steps = createSteps();
+        const at = steps.findIndex(([id]) => STEP_FIELDS[id].includes(res.details.field));
+        if (at >= 0) goStep(at);
+        setFieldError(res.details.field, res.message);
+        setMsg('#create-msg', res.message || 'Could not create the character.');
+      }
       return;
     }
     renderSelect(res.data.screen);
-    showScreen('select');
     if (res.data.character.status === 'pending') {
+      showScreen('select');
       toast(`${res.data.character.fullName} is waiting for staff approval.`, 'info');
-    } else {
-      toast(`${res.data.character.fullName} has arrived in the city.`, 'success');
+      return;
+    }
+    // Straight on to choosing their look.
+    showScreen('spawning');
+    const play = await rpc('characters:select', { id: res.data.character.id });
+    if (!play.ok && state.stage !== 'playing') {
+      showScreen('select');
+      toast(play.message || 'Could not load the character.', 'error');
     }
   }
 
@@ -680,6 +742,9 @@
     angle: 0,
     previewTimer: null,
     filter: { age: 'all', build: 'all' },
+    body: {},
+    bodyNames: null,
+    dragging: false,
   };
 
   const AGES = [['all', 'Any age'], ['young', 'Young'], ['middle', 'Middle-aged'], ['older', 'Older'], ['adult', 'Adult']];
@@ -691,10 +756,24 @@
   function crSections() {
     const list = [];
     if (cr.opts.people.length) list.push({ id: 'person', label: 'Person' });
+    if (cr.opts.body) list.push({ id: 'body', label: 'Body' });
     return list.concat(cr.opts.sections);
   }
 
-  function crSnapshot() { return { model: cr.model, choices: { ...cr.choices } }; }
+  function crSnapshot() { return { model: cr.model, choices: { ...cr.choices }, body: { ...cr.body } }; }
+
+  // Body sliders go to the game straight away (at most every 60 ms), without a full preview.
+  let bodySent = 0, bodyTimer = null;
+  function crBody() {
+    const send = () => { bodySent = performance.now(); bodyTimer = null; creatorPost('body', { body: cr.body }); };
+    const wait = 60 - (performance.now() - bodySent);
+    if (wait <= 0) { clearTimeout(bodyTimer); send(); } else if (!bodyTimer) bodyTimer = setTimeout(send, wait);
+  }
+
+  function crReroll() {
+    const other = cr.opts.people.find((p) => p.key !== cr.model);
+    creatorPost('reroll', { model: cr.model, choices: cr.choices, other: other ? other.key : undefined });
+  }
 
   function crChange(fn) {
     cr.past.push(crSnapshot());
@@ -706,6 +785,7 @@
 
   function crAfterChange() {
     renderCreator();
+    crBody();
     clearTimeout(cr.previewTimer);
     // Wait for the clicking to settle: the game takes a moment to dress the character.
     cr.previewTimer = setTimeout(() => creatorPost('preview', { model: cr.model, choices: cr.choices }), 250);
@@ -768,6 +848,39 @@
       body.replaceChildren(h('p', { class: 'cr-note', text: 'Nothing to choose yet: the server has no appearance data. An admin can collect it with /lab dump.' }));
       return;
     }
+    if (section.id === 'body') {
+      const b = cr.opts.body;
+      const pct = (v) => Math.round((v || 0) * 100);
+      const groups = b.groups.map((g) => {
+        const rows = g.controls.filter(([name]) => !cr.bodyNames || cr.bodyNames[name]).map(([name, label]) => {
+          const out = h('span', { class: 'now', text: `${pct(cr.body[name]) > 0 ? '+' : ''}${pct(cr.body[name])}` });
+          const input = h('input', {
+            type: 'range', min: pct(b.min), max: pct(b.max), step: 1, value: pct(cr.body[name]), 'aria-label': label,
+            onpointerdown: () => {
+              if (cr.dragging) return;
+              cr.dragging = true;
+              cr.past.push(crSnapshot());
+              if (cr.past.length > 100) cr.past.shift();
+              cr.future = [];
+              $('#cr-undo').disabled = false;
+            },
+            oninput: (e) => {
+              const v = Number(e.target.value) / 100;
+              if (v) cr.body[name] = v; else delete cr.body[name];
+              out.textContent = `${v > 0 ? '+' : ''}${e.target.value}`;
+              crBody();
+            },
+          });
+          return h('label', { class: 'cr-body-row' }, h('span', { text: label }), input, out);
+        });
+        return rows.length ? h('div', { class: 'cr-slot' }, h('div', { class: 'cr-slot-head' }, h('h3', { text: g.label })), rows) : null;
+      });
+      body.replaceChildren(
+        h('p', { class: 'cr-note', text: 'Height and weight from your character already shape the body. These go on top.' }),
+        ...groups.filter(Boolean),
+        h('button', { type: 'button', class: 'btn ghost small', text: 'Reset body', onclick: () => crChange(() => { cr.body = {}; }) }));
+      return;
+    }
     if (section.id === 'person') {
       const people = cr.opts.people;
       const describe = (p) => `${p.label} \u00B7 ${labelOf(AGES, p.age)}${p.build !== 'average' ? ' \u00B7 ' + labelOf(BUILDS, p.build) : ''}`;
@@ -784,6 +897,7 @@
         })));
       body.replaceChildren(
         h('p', { class: 'cr-note', text: 'Face, skin and build come with the person. Hair, eyes and clothes are chosen on top. Changing person takes a few seconds.' }),
+        cr.model ? h('button', { type: 'button', class: 'btn ghost small cr-reroll', text: 'New face for this person', title: 'The game picks another face, skin and outfit for the same person', onclick: crReroll }) : null,
         chips(AGES, 'age'),
         chips(BUILDS, 'build'),
         values.length
@@ -811,6 +925,14 @@
     const pick = (list) => list[Math.floor(Math.random() * list.length)];
     crChange(() => {
       if (section.id === 'person') { cr.model = pick(cr.opts.people).key; return; }
+      if (section.id === 'body') {
+        cr.body = {};
+        for (const g of cr.opts.body.groups) for (const [name] of g.controls) {
+          if (cr.bodyNames && !cr.bodyNames[name]) continue;
+          if (Math.random() < 0.3) cr.body[name] = Math.round((Math.random() * (cr.opts.body.max - cr.opts.body.min) + cr.opts.body.min) * 20) / 20;
+        }
+        return;
+      }
       for (const s of section.slots) {
         const pool = s.optional ? s.items.concat([0]) : s.items;
         cr.choices[s.slot] = pick(pool);
@@ -819,9 +941,12 @@
   }
 
   function openCreator(p) {
+    // The creator is in the world: never under the loading screen.
+    if (state.stage !== 'select') showScreen(null);
     Object.assign(cr, {
-      open: true, opts: { people: p.people || [], sections: p.sections || [] }, section: null,
+      open: true, opts: { people: p.people || [], sections: p.sections || [], body: p.body || null }, section: null,
       model: p.current?.model || null, choices: { ...(p.current?.choices || {}) },
+      body: { ...(p.current?.body || {}) }, bodyNames: null, dragging: false,
       past: [], future: [], misfit: new Set(), angle: 0, filter: { age: 'all', build: 'all' },
     });
     $('#cr-cams').classList.remove('hidden');
@@ -852,7 +977,13 @@
   function creatorStatus(p) {
     cr.busy = !!p.busy;
     $('#cr-busy').classList.toggle('hidden', !cr.busy);
-    if (p.misfit) { cr.misfit = new Set(p.misfit); renderCreator(); }
+    let redraw = false;
+    if (p.misfit) { cr.misfit = new Set(p.misfit); redraw = true; }
+    if (p.bodyNames && JSON.stringify(Object.keys(p.bodyNames).sort()) !== JSON.stringify(Object.keys(cr.bodyNames || {}).sort())) {
+      cr.bodyNames = p.bodyNames;
+      if (cr.section === 'body') redraw = true;
+    }
+    if (redraw && !cr.dragging) renderCreator();
     if (p.failed) toast('Could not change to that person. Try another.', 'error');
     if (p.camera === false) {
       // No preview camera in this game build: dragging turns the character instead.
@@ -865,7 +996,7 @@
   async function crFinish() {
     const btn = $('#cr-finish');
     btn.disabled = true;
-    const res = await creatorPost('finish', { model: cr.model, choices: cr.choices });
+    const res = await creatorPost('finish', { model: cr.model, choices: cr.choices, body: cr.body });
     btn.disabled = false;
     if (!res || !res.ok) toast(res?.message || 'Could not save your appearance.', 'error');
   }
@@ -877,6 +1008,7 @@
     let sent = 0;
     drag.addEventListener('mousedown', (e) => { from = { x: e.clientX, angle: cr.angle }; drag.classList.add('dragging'); });
     window.addEventListener('mouseup', () => { from = null; drag.classList.remove('dragging'); });
+    window.addEventListener('pointerup', () => { if (cr.dragging) { cr.dragging = false; renderCreator(); } });
     window.addEventListener('mousemove', (e) => {
       if (!from || !cr.open) return;
       cr.angle = (from.angle - (e.clientX - from.x) * 0.4 + 360) % 360;
@@ -908,11 +1040,18 @@
     },
     // Staff reviewed a character: redraw the cards without leaving the current view.
     'characters:refresh': (p) => { if (state.stage === 'select') renderSelect(p); },
-    'characters:spawning': () => showScreen('spawning'),
-    'characters:hide': () => {
+    // A spawn numbered at or below the last one already in the world never brings the
+    // loading screen back (messages and request replies can arrive in either order).
+    'characters:spawning': (p) => {
+      const seq = Number(p.seq) || 0;
+      if (seq && seq <= (state.enteredSeq || 0)) return;
+      showScreen('spawning');
+    },
+    'characters:hide': (p) => {
       state.stage = 'playing';
+      state.enteredSeq = Math.max(state.enteredSeq || 0, Number(p.seq) || 0);
       showScreen(null);
-      renderHud();
+      try { renderHud(); } catch (e) { console.error(e); }
     },
     'creator:open': openCreator,
     'creator:status': creatorStatus,
@@ -928,9 +1067,11 @@
   window.addEventListener('message', (ev) => {
     const msg = ev.data;
     if (!msg || typeof msg !== 'object' || !handlers[msg.type]) return;
-    if (msg.type !== 'init' && !state.config) return;
-    handlers[msg.type](msg.payload || {});
+    if (msg.type !== 'init' && !state.config) return uiLog(`ignored ${msg.type}: no init yet`);
+    if (/^(characters:|creator:open|creator:close)/.test(msg.type)) uiLog(`got ${msg.type}${msg.payload && msg.payload.seq ? ' #' + msg.payload.seq : ''}`);
+    try { handlers[msg.type](msg.payload || {}); } catch (e) { uiLog(`${msg.type} failed: ${e && e.message}`); }
   });
+  window.addEventListener('error', (e) => uiLog(`page error: ${e.message} at ${e.lineno}`));
 
   // ---------------------------------------------------------------- wiring
 
@@ -938,6 +1079,8 @@
   $('#auth-form').addEventListener('submit', submitAuth);
   $('#auth-reveal').addEventListener('click', () => setReveal($('#auth-password').type === 'password'));
   $('#create-form').addEventListener('submit', submitCreate);
+  $('#create-next').addEventListener('click', nextStep);
+  $('#create-prev').addEventListener('click', () => goStep(state.createStep - 1));
   $('#create-form [name=backstory]').addEventListener('input', storyCount);
   $('#create-form [name=shortDescription]').addEventListener('input', () => textCount('shortDescription'));
   $('#create-form [name=longDescription]').addEventListener('input', () => textCount('longDescription'));
@@ -1060,7 +1203,10 @@
             { slot: 'D49A5421', label: 'Glasses', optional: true, items: items(12, 9000) },
             { slot: '284F1925', label: 'Necklace', optional: true, items: items(12, 10000) }] },
         ],
-        current: { model: '0x00000000A0000000', choices: {} },
+        body: { min: -0.5, max: 0.5, groups: [
+          { label: 'Arms', controls: [['biceps', 'Biceps'], ['triceps', 'Triceps'], ['shoulder_muscle', 'Shoulder muscle']] },
+          { label: 'Legs', controls: [['hip_width', 'Hip width'], ['thigh_muscle', 'Thigh muscle'], ['breast_size', 'Breast size']] }] },
+        current: { model: '0x00000000A0000000', choices: {}, body: { biceps: 0.2 } },
       };
     },
     boot() {

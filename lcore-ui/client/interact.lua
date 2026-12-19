@@ -36,12 +36,7 @@ local lastMenu = nil
 local lastSelect = 0
 local frameRunning = false
 
-local blockList = {}
-for _, name in ipairs(cfg.block) do
-    if name ~= cfg.scroll.up and name ~= cfg.scroll.down then
-        blockList[#blockList + 1] = name
-    end
-end
+local blockList = cfg.block
 
 local function toVector(c)
     if type(c) == 'vector3' then return c end
@@ -262,9 +257,9 @@ startFrame = function()
         local lastPush = 0
         while visible or (cfg.dots and #nearby > 0) do
             if visible then
-                Game.DisableControls(blockList)
                 if Game.ControlJustPressed(cfg.scroll.up) then move(-1) end
                 if Game.ControlJustPressed(cfg.scroll.down) then move(1) end
+                Game.DisableControls(blockList)
             end
 
             local now = GetGameTimer()
