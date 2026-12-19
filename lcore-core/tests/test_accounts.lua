@@ -7,7 +7,10 @@ LCore.Tests.suite('accounts and characters', function(t)
         for _, row in ipairs(DB.select('SELECT id FROM lcore_core_characters WHERE account_id = ?', { id })) do
             DB.exec('DELETE FROM lcore_economy_money WHERE character_id = ?', { row.id })
             DB.exec('DELETE FROM lcore_jobs_characters WHERE character_id = ?', { row.id })
-            DB.exec('DELETE FROM lcore_inventory_items WHERE character_id = ?', { row.id })
+            for _, c in ipairs(DB.select("SELECT id FROM lcore_inventory_containers WHERE owner_type = 'character' AND owner_id = ?", { tostring(row.id) })) do
+                DB.exec('DELETE FROM lcore_inventory_slots WHERE container_id = ?', { c.id })
+                DB.exec('DELETE FROM lcore_inventory_containers WHERE id = ?', { c.id })
+            end
             DB.exec('DELETE FROM lcore_economy_ledger WHERE character_id = ?', { row.id })
         end
         DB.exec('DELETE FROM lcore_core_characters WHERE account_id = ?', { id })

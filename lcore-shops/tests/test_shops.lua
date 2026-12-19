@@ -31,10 +31,9 @@ LCore.Tests.suite('shops', function(t)
     end)
 
     t.test('shop buy that cannot be carried refunds nothing because nothing was charged', function(a)
-        E.addMoney(bob.characterId, 'cash', 5000, 'test:setup')
+        E.addMoney(bob.characterId, 'cash', 20000, 'test:setup')
         local cash0 = balance(bob).cash
-        I.addItem(bob.characterId, 'phone', 1, 'test')
-        a.fails(S.buy(bob.characterId, 'hardware', 'phone', 1), 'stack_limit')
+        a.fails(S.buy(bob.characterId, 'hardware', 'repairkit', 20), 'too_heavy')
         a.eq(balance(bob).cash, cash0, 'money untouched when the item step fails')
     end)
 

@@ -19,7 +19,11 @@ adapted with his permission:
                           ids, the staff identity API, downed/dead/respawn
                           and /revive, saved health; the body and creator
                           lists in lcore-appearance)
-  dashing_inventory   -> lcore-inventory
+  dashing_inventory   -> lcore-inventory, lcore-economy
+                         (slots and stacks, weight, bags, ground piles,
+                          giving, weapons with serials and saved rounds,
+                          the hotbar, the window and chat mode, cash as a
+                          pocket item, staff contents and clearing)
   dashing_admin       -> lcore-admin
 
 Each ported file names the dashing resource it comes from in its header.
