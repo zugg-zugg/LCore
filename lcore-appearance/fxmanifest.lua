@@ -9,8 +9,7 @@ version '1.0.0'
 dependencies { 'lcore-core' }
 
 shared_scripts {
-    '@lcore-core/shared/lcore.lua',
-    '@lcore-core/config/core.lua',
+    'include.lua',
     'config.lua',
 }
 
@@ -33,8 +32,6 @@ server_scripts {
 }
 
 client_scripts {
-    '@lcore-core/client/platform.lua',
-    '@lcore-core/client/lib.lua',
     'client/outfit.lua',
     'client/appearance.lua',
 }

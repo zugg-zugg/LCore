@@ -8,7 +8,9 @@ version '1.0.0'
 
 -- Load order matters: namespace, then config, then shared helpers.
 -- Feature modules run in their own lcore-* resources and include the files they need from
--- here as '@lcore-core/<path>': the server base, server/lib/* and client/lib.lua.
+-- here: the server base and server/lib/* as '@lcore-core/<path>' in server_scripts, and
+-- shared and client files (shared/lcore.lua, client/lib.lua) through their include.lua,
+-- because VI:MP does not send '@' entries to players.
 shared_scripts {
     'shared/lcore.lua',
     'config/core.lua',
@@ -48,7 +50,7 @@ server_scripts {
 dependencies { 'lcore-ui' }
 
 client_scripts {
-    '@lcore-ui/client/bridge.lua',
+    'include.lua',
     'client/platform.lua',
     'client/nui.lua',
     'client/main.lua',
