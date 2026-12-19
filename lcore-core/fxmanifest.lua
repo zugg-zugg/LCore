@@ -52,6 +52,7 @@ client_scripts {
     'client/platform.lua',
     'client/nui.lua',
     'client/main.lua',
+    'client/life.lua',
     'client/commands.lua',
     -- For the other lcore-* resources (does nothing here).
     'client/lib.lua',

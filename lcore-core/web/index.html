@@ -96,7 +96,42 @@
             <div id="sex-options" class="segmented"></div>
             <small class="field-error" data-for="sex"></small>
           </div>
+          <label class="field" data-part="nationality">
+            <span>Nationality</span>
+            <select name="nationality"></select>
+            <small class="field-error"></small>
+          </label>
         </div>
+        <div class="row">
+          <label class="field measure" data-part="height">
+            <span>Height <em class="unit"></em></span>
+            <input name="height" type="number" inputmode="numeric">
+            <small class="field-error"></small>
+          </label>
+          <label class="field measure" data-part="weight">
+            <span>Weight <em class="unit"></em></span>
+            <input name="weight" type="number" inputmode="numeric">
+            <small class="field-error"></small>
+          </label>
+        </div>
+        <h4 class="form-section" data-part="looks">What others see <em class="muted">on /examine</em></h4>
+        <label class="field" data-part="shortDescription">
+          <span>At a glance <em class="count muted" data-count="shortDescription"></em></span>
+          <input name="shortDescription" placeholder="Tall, wiry, sun-bleached hair and a nervous smile">
+          <small class="field-error"></small>
+        </label>
+        <label class="field" data-part="longDescription">
+          <span>Description <em class="count muted" data-count="longDescription"></em></span>
+          <textarea name="longDescription" rows="3" placeholder="How they look, dress and carry themselves."></textarea>
+          <small class="field-error"></small>
+        </label>
+        <div class="field" data-part="attributes">
+          <span>Distinguishing marks <em class="muted" id="attr-count"></em></span>
+          <div id="attr-list" class="attr-list"></div>
+          <button type="button" class="btn ghost small" id="btn-attr-add">+ Add a mark</button>
+          <small class="field-error" data-for="attributes"></small>
+        </div>
+        <h4 class="form-section">Story</h4>
         <label class="field">
           <span>Background story <em id="story-count" class="muted"></em></span>
           <textarea name="backstory" rows="7" placeholder="Where does your character come from? What brought them here?"></textarea>

@@ -147,6 +147,39 @@ function API.getDistance(a, b) return LCore.Players.distance(a, b) end
 function API.isInRange(a, b, radius) return LCore.Players.inRange(a, b, radius) end
 function API.getPlayersInRange(origin, radius, opts) return LCore.Players.near(origin, radius, opts) end
 function API.resolvePlayer(input) return LCore.Platform.resolvePlayer(input) end
+-- Per-character data (from Dashing's dashing_characters meta). Keys are 'resource.name'.
+function API.registerMeta(key, opts) return chars().registerMeta(key, opts, invoker()) end
+function API.getCharacterMeta(src, key) return chars().getMeta(tonumber(src), key) end
+function API.setCharacterMeta(src, key, value) return chars().setMeta(tonumber(src), key, value, invoker()) end
+function API.getMetaByCharacter(characterId, key) return chars().getMetaByCharacter(characterId, key) end
+function API.setMetaByCharacter(characterId, key, value) return chars().setMetaByCharacter(characterId, key, value, invoker()) end
+
+-- A new id each time a character is loaded; check it after slow work for that character.
+function API.getCharacterSession(src) return chars().sessionOf(tonumber(src)) end
+function API.isSessionActive(src, sessionId) return chars().isSessionActive(tonumber(src), sessionId) end
+-- Back to character select, as /changechar does.
+function API.changeCharacter(src) return chars().change(tonumber(src)) end
+
+-- Staff identity editing (lcore-admin): the editable fields, a character's identity, a change.
+function API.getIdentityFields() return chars().identityFields() end
+function API.getIdentity(characterId) return chars().identity(characterId) end
+function API.updateIdentity(characterId, changes, actor) return chars().updateIdentity(characterId, changes, actor) end
+function API.listPendingCharacters() return chars().pending() end
+function API.reviewCharacter(characterId, approve, note, actor)
+    return chars().review(characterId, approve and 'active' or 'denied', note, actor)
+end
+function API.examineText(characterId)
+    local ch = chars().get(characterId)
+    return ch and chars().examineText(ch) or nil
+end
+
+-- Downed / dead (the life module; nil when it is switched off).
+function API.getLifeState(src) return LCore.Life and LCore.Life.state(tonumber(src)) or nil end
+function API.downPlayer(src, data) if LCore.Life then return LCore.Life.down(tonumber(src), data) end end
+function API.killPlayer(src, data) if LCore.Life then return LCore.Life.kill(tonumber(src), data) end end
+function API.revivePlayer(src, actor) if LCore.Life then return LCore.Life.revive(tonumber(src), actor) end end
+function API.respawnPlayer(src, point) if LCore.Life then return LCore.Life.respawn(tonumber(src), nil, point) end end
+
 function API.getIdentifier(src, kind) return LCore.Platform.getIdentifier(tonumber(src), kind) end
 function API.allowTeleport(src, ms) return LCore.Players.allowTeleport(src, ms) end
 

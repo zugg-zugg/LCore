@@ -233,8 +233,11 @@
     list.replaceChildren();
     $('#select-sub').textContent = `${data.characters.length} of ${data.max} character slots used`;
     for (const c of data.characters) {
+      const status = c.status || 'active';
       list.append(h('div', { class: 'card char-card' },
         h('h3', { text: c.fullName }),
+        status !== 'active' && h('div', { class: `status ${status}`, text: status === 'pending' ? 'Waiting for approval' : 'Denied' }),
+        status === 'denied' && c.reviewNote && h('div', { class: 'note', text: c.reviewNote }),
         h('div', { class: 'meta', text: [`${c.age}`, sexLabel(c.sex), c.job && `${c.job}${c.jobGrade ? ' - ' + c.jobGrade : ''}`].filter(Boolean).join(' · ') }),
         c.cash !== undefined && h('div', { class: 'money' },
           h('span', {}, h('b', { text: money(c.cash) }), ' cash'),
@@ -242,7 +245,7 @@
         h('div', { class: 'story', text: c.backstory || '' }),
         h('div', { class: 'meta', text: formatDate(c.lastPlayedAt) }),
         h('div', { class: 'actions' },
-          h('button', { class: 'btn primary', type: 'button', text: 'Play', onclick: (e) => playCharacter(c, e.currentTarget) }),
+          h('button', { class: 'btn primary', type: 'button', text: 'Play', disabled: status !== 'active', onclick: (e) => playCharacter(c, e.currentTarget) }),
           data.allowDelete && h('button', { class: 'btn danger', type: 'button', text: 'Delete', onclick: () => confirmDelete(c) })),
       ));
     }
@@ -283,9 +286,87 @@
     $('#story-count').textContent = `${len} / ${v.max} (min ${v.min})`;
   }
 
+  // Identity details, descriptions and marks (from Dashing's dashing_characters). A part that
+  // config/core.lua switches off is hidden and not sent.
+  const charCfg = () => state.config.characters || {};
+  const partOn = (key) => { const p = charCfg()[key]; return !!p && p.enabled !== false; };
+
+  function textCount(name) {
+    const p = charCfg()[name];
+    const el = $(`[data-count=${name}]`);
+    if (!p || !el) return;
+    el.textContent = `${[...$('#create-form')[name].value.trim()].length} / ${p.max}`;
+  }
+
+  function attrCount() {
+    const a = charCfg().attributes;
+    const n = $$('#attr-list .attr-row').length;
+    $('#attr-count').textContent = a ? `${n} / ${a.max}` : '';
+    $('#btn-attr-add').disabled = !a || n >= a.max;
+  }
+
+  function addAttribute(at = {}) {
+    const a = charCfg().attributes;
+    if (!a || $$('#attr-list .attr-row').length >= a.max) return null;
+    const kind = h('select', { name: 'attrKind' }, ...a.kinds.map((k) => h('option', { value: k, text: k })));
+    if (at.kind) kind.value = at.kind;
+    const row = h('div', { class: 'attr-row' },
+      kind,
+      h('input', { name: 'attrLocation', maxlength: a.locationMax, placeholder: 'Where', value: at.location || '' }),
+      h('input', { name: 'attrText', maxlength: a.textMax, placeholder: 'What people notice', value: at.text || '' }),
+      h('label', { class: 'check', title: 'Shown on /examine' },
+        h('input', { type: 'checkbox', name: 'attrVisible', checked: at.visible !== false }), 'Visible'),
+      h('button', { class: 'remove', type: 'button', title: 'Remove', text: '×', onclick: () => { row.remove(); attrCount(); } }));
+    $('#attr-list').append(row);
+    attrCount();
+    return row;
+  }
+
+  function readAttributes() {
+    return $$('#attr-list .attr-row').map((r) => ({
+      kind: $('[name=attrKind]', r).value,
+      location: $('[name=attrLocation]', r).value,
+      text: $('[name=attrText]', r).value,
+      visible: $('[name=attrVisible]', r).checked,
+    })).filter((a) => a.text.trim() !== '');
+  }
+
+  function setupParts(form) {
+    const cc = charCfg();
+    for (const el of $$('[data-part]', form)) {
+      const part = el.dataset.part;
+      const on = part === 'looks'
+        ? ['shortDescription', 'longDescription', 'attributes'].some(partOn)
+        : partOn(part);
+      el.classList.toggle('hidden-part', !on);
+    }
+    if (partOn('nationality')) {
+      const n = cc.nationality;
+      form.nationality.replaceChildren(
+        h('option', { value: '', text: n.required ? 'Choose...' : 'Not given' }),
+        ...n.options.map((o) => h('option', { value: o, text: o })));
+    }
+    for (const key of ['height', 'weight']) {
+      if (!partOn(key)) continue;
+      const m = cc[key];
+      form[key].min = m.min;
+      form[key].max = m.max;
+      form[key].value = m.default ?? '';
+      $('.unit', form[key].closest('.field')).textContent = m.unit;
+    }
+    for (const key of ['shortDescription', 'longDescription']) {
+      if (partOn(key)) form[key].maxLength = cc[key].max;
+    }
+    $('#attr-list').replaceChildren();
+    attrCount();
+    textCount('shortDescription');
+    textCount('longDescription');
+  }
+
   function showCreate() {
     const form = $('#create-form');
     form.reset();
+    setupParts(form);
     const age = state.config.validation.age;
     form.age.min = age.min;
     form.age.max = age.max;
@@ -311,8 +392,8 @@
   function setFieldError(name, text) {
     const form = $('#create-form');
     let errEl;
-    if (name === 'sex') {
-      errEl = $('.field-error[data-for=sex]', form);
+    if (name === 'sex' || name === 'attributes') {
+      errEl = $(`.field-error[data-for=${name}]`, form);
     } else {
       const input = form[name];
       if (!input) return;
@@ -348,7 +429,18 @@
     if (storyLen < v.backstory.min || storyLen > v.backstory.max) {
       errors.backstory = `Write ${v.backstory.min}-${v.backstory.max} characters.`;
     }
-    for (const k of ['firstName', 'lastName', 'age', 'sex', 'backstory']) setFieldError(k, errors[k]);
+    const cc = charCfg();
+    if (partOn('nationality') && cc.nationality.required && !form.nationality.value) errors.nationality = 'Choose one.';
+    for (const key of ['height', 'weight']) {
+      if (!partOn(key)) continue;
+      const m = cc[key];
+      const n = Number(form[key].value);
+      if (!Number.isInteger(n) || n < m.min || n > m.max) errors[key] = `${m.min}-${m.max} ${m.unit}.`;
+    }
+    for (const key of ['shortDescription', 'longDescription']) {
+      if (partOn(key) && [...form[key].value.trim()].length > cc[key].max) errors[key] = `At most ${cc[key].max} characters.`;
+    }
+    for (const k of ['firstName', 'lastName', 'age', 'sex', 'nationality', 'height', 'weight', 'shortDescription', 'longDescription', 'attributes', 'backstory']) setFieldError(k, errors[k]);
     return !Object.values(errors).some(Boolean);
   }
 
@@ -364,6 +456,12 @@
       lastName: form.lastName.value,
       age: Number(form.age.value),
       sex: state.createSex,
+      nationality: partOn('nationality') ? form.nationality.value || undefined : undefined,
+      height: partOn('height') ? Number(form.height.value) : undefined,
+      weight: partOn('weight') ? Number(form.weight.value) : undefined,
+      shortDescription: partOn('shortDescription') ? form.shortDescription.value : undefined,
+      longDescription: partOn('longDescription') ? form.longDescription.value : undefined,
+      attributes: partOn('attributes') ? readAttributes() : undefined,
       backstory: form.backstory.value,
     });
     btn.disabled = false;
@@ -374,7 +472,11 @@
     }
     renderSelect(res.data.screen);
     showScreen('select');
-    toast(`${res.data.character.fullName} has arrived in the city.`, 'success');
+    if (res.data.character.status === 'pending') {
+      toast(`${res.data.character.fullName} is waiting for staff approval.`, 'info');
+    } else {
+      toast(`${res.data.character.fullName} has arrived in the city.`, 'success');
+    }
   }
 
   // ---------------------------------------------------------------- modal
@@ -825,6 +927,8 @@
       renderSelect(p);
       showScreen('select');
     },
+    // Staff reviewed a character: redraw the cards without leaving the current view.
+    'characters:refresh': (p) => { if (state.stage === 'select') renderSelect(p); },
     'characters:spawning': () => showScreen('spawning'),
     'characters:hide': () => {
       state.stage = 'playing';
@@ -857,6 +961,9 @@
   $('#auth-reveal').addEventListener('click', () => setReveal($('#auth-password').type === 'password'));
   $('#create-form').addEventListener('submit', submitCreate);
   $('#create-form [name=backstory]').addEventListener('input', storyCount);
+  $('#create-form [name=shortDescription]').addEventListener('input', () => textCount('shortDescription'));
+  $('#create-form [name=longDescription]').addEventListener('input', () => textCount('longDescription'));
+  $('#btn-attr-add').addEventListener('click', () => { const r = addAttribute(); if (r) $('[name=attrText]', r).focus(); });
   $('#btn-create-back').addEventListener('click', () => showScreen('select'));
   $('#btn-logout').addEventListener('click', () => rpc('auth:logout'));
   $('#panel-close').addEventListener('click', () => closePanel());
@@ -921,7 +1028,7 @@
           return { ok: true, data: { username: p.username } };
         case 'auth:logout': this.emit('auth:show', {}); return { ok: true };
         case 'characters:create': {
-          const c = { id: Date.now(), firstName: p.firstName, lastName: p.lastName, fullName: `${p.firstName} ${p.lastName}`, age: p.age, sex: p.sex, backstory: p.backstory, job: 'Unemployed', jobGrade: 'Civilian', cash: 500, bank: 2500, lastPlayedAt: 0 };
+          const c = { id: Date.now(), firstName: p.firstName, lastName: p.lastName, fullName: `${p.firstName} ${p.lastName}`, age: p.age, sex: p.sex, backstory: p.backstory, status: 'active', job: 'Unemployed', jobGrade: 'Civilian', cash: 500, bank: 2500, lastPlayedAt: 0 };
           this.chars.push(c);
           return { ok: true, data: { character: c, screen: this.screen() } };
         }
@@ -993,6 +1100,14 @@
         },
         validation: { username: { min: 3, max: 20 }, password: { min: 8, max: 72, requireLetter: true, requireDigit: true }, namePart: { min: 2, max: 16, maxSeparators: 2 }, age: { min: 18, max: 90 }, backstory: { min: 30, max: 1500 } },
         sexes: [{ id: 'male', label: 'Male' }, { id: 'female', label: 'Female' }],
+        characters: {
+          nationality: { enabled: true, required: false, options: ['American', 'Cuban', 'Haitian', 'Mexican', 'Other'] },
+          height: { enabled: true, min: 150, max: 210, default: 175, unit: 'cm' },
+          weight: { enabled: true, min: 45, max: 160, default: 75, unit: 'kg' },
+          shortDescription: { enabled: true, max: 160 },
+          longDescription: { enabled: true, max: 2000 },
+          attributes: { enabled: true, max: 12, textMax: 120, locationMax: 32, kinds: ['Scar', 'Tattoo', 'Build', 'Voice', 'Accent', 'Other'] },
+        },
       }, 0);
       this.emit('auth:show', { allowRegistration: true }, 50);
     },

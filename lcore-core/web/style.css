@@ -209,7 +209,11 @@ button.link:hover { text-decoration: underline; }
 
 .view { display: none; }
 .view.active { display: block; }
-#view-create { width: 580px; }
+#view-create { width: 720px; max-width: 100%; max-height: calc(100vh - 80px); display: none; flex-direction: column; }
+#view-create.active { display: flex; }
+#create-form { overflow-y: auto; margin: 0 -10px; padding: 0 10px; min-height: 0; }
+#screen[data-view=create] .brand, #screen[data-view=create] .footer { display: none; }
+#create-form textarea[name=longDescription] { min-height: 80px; }
 .view.wide { width: min(980px, 100%); }
 #view-spawning.active { display: flex; flex-direction: column; align-items: center; gap: 14px; }
 
@@ -230,6 +234,23 @@ button.link:hover { text-decoration: underline; }
 .row { display: flex; gap: 12px; }
 .row > .field { flex: 1; }
 .row > .field.age { flex: 0 0 110px; }
+.row > .field.measure { flex: 0 0 calc(50% - 6px); }
+.hidden-part { display: none !important; }
+
+/* Creator sections and the attribute rows (from Dashing's dashing_characters). */
+.form-section { margin: 8px 0 12px; padding: 12px 4px 0; border-top: 1px solid var(--border); color: var(--strong); font-family: var(--head); font-size: 17px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+.form-section em { font-family: var(--font); font-size: 12px; font-style: normal; font-weight: 400; letter-spacing: 0; text-transform: none; margin-left: 6px; }
+.attr-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.attr-list:empty { display: none; }
+.attr-row { display: grid; grid-template-columns: 130px 120px 1fr auto auto; gap: 8px; align-items: center; }
+.attr-row .check { margin: 0; white-space: nowrap; }
+.attr-row .remove { width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border-radius: var(--pill); border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; font-size: 16px; }
+.attr-row .remove:hover { color: var(--danger); border-color: var(--danger); }
+.btn.small { padding: 5px 14px; font-size: 13px; }
+.char-card .status { align-self: flex-start; padding: 3px 10px; border-radius: var(--pill); font-family: var(--head); font-size: 12px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; }
+.char-card .status.pending { color: var(--lc-ink); background: var(--lc-warning, #FFD49A); }
+.char-card .status.denied { color: #fff; background: var(--danger); }
+.char-card .note { color: var(--muted); font-size: 12px; font-style: italic; }
 
 .hint { font-size: 12px; color: var(--muted); margin: -4px 0 12px; padding-left: 4px; }
 .msg { min-height: 18px; margin: 0 0 12px; font-size: 13px; color: var(--danger); }

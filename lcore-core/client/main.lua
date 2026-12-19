@@ -73,6 +73,7 @@ local function initUi()
         serverName = core.serverName,
         validation = core.validation,
         sexes = core.characters.sexes,
+        characters = core.characters,
         currency = core.economy.currency,
         settings = settings,
         rememberedUsername = rememberedUsername(),
@@ -102,11 +103,18 @@ local function showSelect()
     end)
 end
 
+local reportGen = 0
 local function startPositionReports()
+    reportGen = reportGen + 1
+    local my = reportGen
     CreateThread(function()
-        while state.stage == 'playing' do
+        while state.stage == 'playing' and reportGen == my do
             local x, y, z = P.coords()
-            if x then RPC.call('characters:position', { x = x, y = y, z = z, heading = P.heading() or 0.0 }) end
+            if x then
+                local life = LCoreClient.Life
+                RPC.call('characters:position', { x = x, y = y, z = z, heading = P.heading() or 0.0,
+                    health = life and life.health() or nil })
+            end
             Wait(15000)
         end
     end)
@@ -124,6 +132,9 @@ end
 local function handleStage(data)
     if type(data) ~= 'table' then return end
     if data.allowRegistration ~= nil then state.allowRegistration = data.allowRegistration end
+    if data.stage == 'auth' or data.stage == 'select' then
+        if LCoreClient.Life then LCoreClient.Life.stop() end
+    end
     if data.stage == 'auth' then
         showAuth()
     elseif data.stage == 'select' then
@@ -178,6 +189,7 @@ Push.on('character:spawn', function(data)
         Wait(250)
         isolate(false)
         enterWorld(data.character)
+        if LCoreClient.Life then LCoreClient.Life.start(data) end
         -- Resources react once the character is in the world (the creator opens here).
         TriggerEvent('lcore:character:entered', data)
     end)
@@ -189,6 +201,22 @@ end)
 
 Push.on('hud:update', function(data)
     UI.send('hud:update', data)
+end)
+
+-- /changechar: the server saves and sends session:stage select next.
+Push.on('character:switching', function()
+    if LCoreClient.Life then LCoreClient.Life.stop() end
+    UI.send('hud:visible', { visible = false })
+end)
+
+-- Staff changed this character's identity.
+Push.on('character:updated', function(data)
+    if type(data) == 'table' and data.character then state.character = data.character end
+end)
+
+-- Staff approved or denied a character while the select screen is open.
+Push.on('characters:refresh', function(data)
+    if state.stage == 'select' then UI.send('characters:refresh', data) end
 end)
 
 Push.on('inventory:changed', function(data)
