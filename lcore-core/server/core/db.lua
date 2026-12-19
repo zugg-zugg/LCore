@@ -261,3 +261,62 @@ function DB.columnExists(tableName, column)
     end
     return false
 end
+
+-- Row helpers, from Dashing's dashing_utils (server/db.lua). Columns whose value is nil are
+-- left out of the statement, so the column default (or NULL) applies: no nil ever reaches a
+-- bound parameter list. Table and column names must be plain identifiers.
+--   DB.insertRow('lcore_core_logs', { category = 'x', src = nil, data = '{}' }) -> new id
+--   DB.updateRow('lcore_core_characters', { age = 31 }, { id = 7 }, { 'pos_x' }) -> affectedRows
+--     (the optional list names columns to set to NULL)
+
+local function ident(name)
+    if type(name) ~= 'string' or not name:match('^[%a_][%w_]*$') then
+        error(('db: invalid SQL name %s'):format(tostring(name)), 3)
+    end
+    return name
+end
+
+local function sortedKeys(t)
+    local keys = {}
+    for k in pairs(t or {}) do keys[#keys + 1] = k end
+    table.sort(keys)
+    return keys
+end
+
+function DB.buildInsert(tbl, row)
+    ident(tbl)
+    local cols, marks, values = {}, {}, {}
+    for _, col in ipairs(sortedKeys(row)) do
+        cols[#cols + 1] = ident(col)
+        marks[#marks + 1] = '?'
+        values[#values + 1] = row[col]
+    end
+    assert(#cols > 0, 'db: an insert needs at least one column')
+    return ('INSERT INTO %s (%s) VALUES (%s)'):format(tbl, table.concat(cols, ', '), table.concat(marks, ', ')), values
+end
+
+function DB.buildUpdate(tbl, set, where, nulls)
+    ident(tbl)
+    local parts, values = {}, {}
+    for _, col in ipairs(sortedKeys(set)) do
+        parts[#parts + 1] = ident(col) .. ' = ?'
+        values[#values + 1] = set[col]
+    end
+    for _, col in ipairs(nulls or {}) do parts[#parts + 1] = ident(col) .. ' = NULL' end
+    assert(#parts > 0, 'db: an update needs at least one column to set')
+    local conds = {}
+    for _, col in ipairs(sortedKeys(where)) do
+        conds[#conds + 1] = ident(col) .. ' = ?'
+        values[#values + 1] = where[col]
+    end
+    assert(#conds > 0, 'db: an update needs at least one where column')
+    return ('UPDATE %s SET %s WHERE %s'):format(tbl, table.concat(parts, ', '), table.concat(conds, ' AND ')), values
+end
+
+function DB.insertRow(tbl, row)
+    return DB.insert(DB.buildInsert(tbl, row))
+end
+
+function DB.updateRow(tbl, set, where, nulls)
+    return DB.exec(DB.buildUpdate(tbl, set, where, nulls)).affectedRows
+end

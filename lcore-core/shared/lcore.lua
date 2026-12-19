@@ -95,3 +95,154 @@ function U.contains(list, value)
     end
     return false
 end
+
+-- Helpers ported from Dashing's dashing_utils (shared/helpers.lua, shared/format.lua). -------
+
+local function isArray(t)
+    local n = #t
+    if n == 0 then return next(t) == nil end
+    local count = 0
+    for _ in pairs(t) do count = count + 1 end
+    return count == n
+end
+U.isArray = isArray
+
+local function mergeInto(dst, src)
+    for k, v in pairs(src) do
+        if type(v) == 'table' and type(dst[k]) == 'table' and not isArray(v) and not isArray(dst[k]) then
+            mergeInto(dst[k], v)
+        else
+            dst[k] = U.deepCopy(v)
+        end
+    end
+    return dst
+end
+
+-- Deep merge into a new table; later tables win, lists are replaced rather than merged.
+function U.merge(...)
+    local out = {}
+    for i = 1, select('#', ...) do
+        local t = select(i, ...)
+        if type(t) == 'table' then mergeInto(out, t) end
+    end
+    return out
+end
+
+function U.equals(a, b)
+    if a == b then return true end
+    if type(a) ~= 'table' or type(b) ~= 'table' then return false end
+    for k, v in pairs(a) do
+        if not U.equals(v, b[k]) then return false end
+    end
+    for k in pairs(b) do
+        if a[k] == nil then return false end
+    end
+    return true
+end
+
+function U.count(t)
+    local n = 0
+    if type(t) == 'table' then
+        for _ in pairs(t) do n = n + 1 end
+    end
+    return n
+end
+
+function U.round(n, decimals)
+    local m = 10 ^ (decimals or 0)
+    local v = n * m
+    v = v >= 0 and math.floor(v + 0.5) or math.ceil(v - 0.5)
+    v = v / m
+    if (decimals or 0) == 0 then return math.tointeger(v) or v end
+    return v
+end
+
+function U.clamp(n, min, max)
+    if n < min then return min end
+    if n > max then return max end
+    return n
+end
+
+-- 1234567.5 -> "1,234,568" (or with decimals). sep defaults to ','.
+function U.formatNumber(n, decimals, sep)
+    n = tonumber(n) or 0
+    sep = sep or ','
+    local s = ('%.' .. (decimals or 0) .. 'f'):format(math.abs(n))
+    local int, frac = s:match('^(%d+)(.*)$')
+    int = int:reverse():gsub('(%d%d%d)', '%1' .. sep):reverse()
+    if int:sub(1, #sep) == sep then int = int:sub(#sep + 1) end
+    local neg = n < 0 and tonumber(s) ~= 0
+    return (neg and '-' or '') .. int .. frac
+end
+
+local durationUnits = {
+    { 86400000, 'd', 'day' },
+    { 3600000, 'h', 'hour' },
+    { 60000, 'm', 'minute' },
+    { 1000, 's', 'second' },
+}
+
+-- 5400000 -> "1h 30m" (parts = how many units, long = "1 hour 30 minutes").
+function U.formatDuration(ms, parts, long)
+    ms = math.max(0, math.floor(tonumber(ms) or 0))
+    parts = parts or 2
+    local out = {}
+    for _, u in ipairs(durationUnits) do
+        local v = ms // u[1]
+        if v > 0 and #out < parts then
+            ms = ms - v * u[1]
+            if long then
+                out[#out + 1] = ('%d %s%s'):format(v, u[3], v == 1 and '' or 's')
+            else
+                out[#out + 1] = v .. u[2]
+            end
+        end
+    end
+    if #out == 0 then return long and '0 seconds' or '0s' end
+    return table.concat(out, ' ')
+end
+
+local unitMs = { s = 1000, m = 60000, h = 3600000, d = 86400000, w = 604800000 }
+
+-- "1h30m" / "2d" / "45" (in defaultUnit, minutes if not given) -> milliseconds, or nil.
+function U.parseDuration(text, defaultUnit)
+    if type(text) == 'number' then text = tostring(text) end
+    if type(text) ~= 'string' then return nil end
+    text = text:lower():gsub('%s+', '')
+    if text == '' then return nil end
+    if text:match('^%d+%.?%d*$') then
+        local mult = unitMs[defaultUnit or 'm']
+        if not mult then return nil end
+        return math.floor(tonumber(text) * mult)
+    end
+    local total, pos = 0, 1
+    while pos <= #text do
+        local num, unit, nextPos = text:match('^(%d+%.?%d*)([smhdw])()', pos)
+        if not num then return nil end
+        total = total + tonumber(num) * unitMs[unit]
+        pos = nextPos
+    end
+    return math.floor(total)
+end
+
+-- Coordinates as text, for /coords and config files.
+local coordFormats = {
+    v3 = function(x, y, z, h, n) return ('vector3(%s, %s, %s)'):format(n(x), n(y), n(z)) end,
+    v4 = function(x, y, z, h, n) return ('vector4(%s, %s, %s, %s)'):format(n(x), n(y), n(z), n(h)) end,
+    json = function(x, y, z, h, n) return ('{"x": %s, "y": %s, "z": %s, "w": %s}'):format(n(x), n(y), n(z), n(h)) end,
+    table = function(x, y, z, h, n) return ('{ x = %s, y = %s, z = %s, heading = %s }'):format(n(x), n(y), n(z), n(h)) end,
+}
+
+function U.isCoordFormat(fmt)
+    return type(fmt) == 'string' and coordFormats[fmt] ~= nil
+end
+
+function U.formatCoords(fmt, x, y, z, h, decimals)
+    local pattern = '%.' .. math.floor(tonumber(decimals) or 2) .. 'f'
+    local n = function(v)
+        local s = pattern:format(v)
+        if tonumber(s) == 0 then s = pattern:format(0) end
+        return s
+    end
+    return (coordFormats[fmt] or coordFormats.v4)(x, y, z, h or 0.0, n)
+end

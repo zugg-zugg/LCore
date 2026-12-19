@@ -7,6 +7,7 @@ local function boot()
     if booted then return end
     booted = true
     LCore.Log.info('core', 'starting lcore-core v%s', LCore.version)
+    LCore.Permissions.linkGroups()
     local ok, e = pcall(LCore.Modules.bootAll)
     if not ok then LCore.Log.error('core', 'boot failed: %s', tostring(e)) end
     for _, m in ipairs(LCore.Modules.list()) do
@@ -68,6 +69,8 @@ AddEventHandler('onResourceStop', function(resource)
     else
         LCore.Hooks.removeOwner(resource)
         LCore.RPC.removeOwner(resource)
+        LCore.RPC.dropAskOwner(resource)
+        if LCore.Actions then LCore.Actions.removeOwner(resource) end
         LCore.Modules.removeOwner(resource)
     end
 end)

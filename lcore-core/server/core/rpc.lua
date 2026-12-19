@@ -16,6 +16,17 @@
 --     rate = { max = 5, per = 10000 },
 --     exclusive = true,              -- one exclusive request per player at a time
 --   }, function(src, session, payload) return LCore.ok(data) end)
+--
+-- On top of each RPC's own rate, every player has one bucket across all names
+-- (config/server.lua requests, from Dashing's dashing_utils callbacks); a player who
+-- empties it is logged as 'rpc:flood' once a minute.
+--
+-- The server can also ask a client (from Dashing's TriggerClient / AwaitClient):
+--   RPC.ask(src, 'devtools:diag', payload, function(result) ... end)   result = ok/err
+--   local result = RPC.await(src, name, payload)    inside a thread only
+-- Clients answer with LCoreClient.RPC.answer(name, function(payload) return data end).
+--   server -> client  'lcore-core:ask'     (requestId, name, payload)
+--   client -> server  'lcore-core:answer'  (requestId, result)
 
 LCore.RPC = {}
 local R = LCore.RPC
@@ -24,6 +35,8 @@ local U = LCore.Util
 R.NET_CALL = 'lcore-core:rpc'
 R.NET_RESULT = 'lcore-core:rpc:result'
 R.NET_PUSH = 'lcore-core:push'
+R.NET_ASK = 'lcore-core:ask'
+R.NET_ANSWER = 'lcore-core:answer'
 
 local handlers = {}
 local buckets = {}
@@ -52,9 +65,58 @@ function R.removeOwner(owner)
     end
 end
 
+local overall, floods = {}, {}
+local floodTotal = 0
+
 function R.forget(src)
     buckets[src] = nil
     inflight[src] = nil
+    overall[src] = nil
+    floods[src] = nil
+end
+
+local function requestsCfg()
+    return LCore.Config.Server.requests
+end
+
+-- The bucket every request of a player draws from, whatever its name.
+local function allowOverall(src)
+    local cfg = requestsCfg()
+    if not cfg then return true end
+    local now = LCore.Platform.timer()
+    local b = overall[src]
+    if not b then
+        b = { tokens = cfg.burst, at = now }
+        overall[src] = b
+    end
+    b.tokens = math.min(cfg.burst, b.tokens + (now - b.at) * cfg.perSecond / 1000)
+    b.at = now
+    if b.tokens < 1 then return false end
+    b.tokens = b.tokens - 1
+    return true
+end
+
+local function flooded(src, name)
+    floodTotal = floodTotal + 1
+    local f = floods[src]
+    local now = LCore.Platform.now()
+    if not f then
+        f = { count = 0, names = {} }
+        floods[src] = f
+    end
+    f.count = f.count + 1
+    f.names[name] = (f.names[name] or 0) + 1
+    local every = (requestsCfg() or {}).floodLogSeconds or 60
+    if not f.logged or now - f.logged >= every then
+        f.logged = now
+        LCore.Log.warn('rpc', 'player %d is sending requests too fast (%d refused, last %s)', src, f.count, name)
+        if LCore.Logs then LCore.Logs.add('rpc:flood', src, { refused = f.count, names = f.names }) end
+    end
+end
+
+-- Requests refused by the overall limit since start, and how many players sent them.
+function R.floodStats()
+    return floodTotal, U.count(floods)
 end
 
 local function allow(src, name, rate)
@@ -138,6 +200,10 @@ function R.dispatch(src, name, requestId, payload)
     requestId = U.toInteger(requestId)
     if type(name) ~= 'string' or #name > 64 or not requestId then return end
 
+    if not allowOverall(src) then
+        flooded(src, name)
+        return reply(src, requestId, LCore.err('rate_limited', 'You are doing that too often. Please slow down.'))
+    end
     local h = handlers[name]
     if not h then return reply(src, requestId, LCore.err('unknown_rpc', 'Unknown request.'), name) end
     if not allow(src, name, h.rate) then
@@ -174,3 +240,61 @@ end
 RegisterNetEvent(R.NET_CALL, function(name, requestId, payload)
     R.dispatch(source, name, requestId, payload)
 end)
+
+-- Server -> client questions -----------------------------------------------------------
+
+local asks = {}
+local nextAsk = 0
+
+local function settle(id, result)
+    local a = asks[id]
+    if not a then return end
+    asks[id] = nil
+    if not LCore.isResult(result) then result = LCore.ok(result) end
+    if a.cb then
+        local ok, e = pcall(a.cb, result)
+        if not ok then LCore.Log.error('rpc', 'answer handler for %s failed: %s', a.name, tostring(e)) end
+    end
+end
+
+function R.ask(src, name, payload, cb)
+    src = tonumber(src)
+    nextAsk = nextAsk + 1
+    local id = nextAsk
+    asks[id] = { src = src, name = name, cb = cb, owner = GetInvokingResource and GetInvokingResource() or nil }
+    local timeout = LCore.Config.Server.askTimeoutMs or 10000
+    SetTimeout(timeout, function()
+        if asks[id] then settle(id, LCore.err('timeout', 'The player did not answer.')) end
+    end)
+    TriggerClientEvent(R.NET_ASK, src, id, name, payload or {})
+    return id
+end
+
+function R.await(src, name, payload)
+    local result
+    R.ask(src, name, payload, function(r) result = r end)
+    while result == nil do Wait(50) end
+    return result
+end
+
+RegisterNetEvent(R.NET_ANSWER, function(id, result)
+    local src = tonumber(source)
+    local a = asks[U.toInteger(id) or -1]
+    -- Only the player who was asked can answer.
+    if not a or a.src ~= src then return end
+    if type(result) ~= 'table' then result = LCore.err('bad_answer', 'The answer was not understood.') end
+    settle(id, result)
+end)
+
+-- A player who leaves answers nothing; whoever asked hears so at once.
+function R.dropAsks(src)
+    for id, a in pairs(asks) do
+        if a.src == src then settle(id, LCore.err('left', 'The player left.')) end
+    end
+end
+
+function R.dropAskOwner(owner)
+    for id, a in pairs(asks) do
+        if a.owner == owner then asks[id] = nil end
+    end
+end

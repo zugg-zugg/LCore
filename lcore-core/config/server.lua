@@ -37,4 +37,81 @@ LCore.Config.Server = {
     },
 
     saveIntervalMinutes = 5,
+
+    -- Staff roles (from Dashing's dashing_utils). A role is given in server.cfg:
+    --   add_principal identifier.license:<license> group.admin
+    -- lcore-core links each group.<role> to its role at start, which needs
+    --   add_ace resource.lcore-core command.add_ace allow
+    -- A role gets the permissions of every role it `includes`, and the permissions in `grants`.
+    -- A permission listed under `restricted` is held only by the roles named there, directly.
+    -- Any permission in neither list is checked as a plain ACE (add_ace ... allow).
+    roles = {
+        acePrefix = 'lcore.staff.',
+        list = {
+            { key = 'manager', label = 'Management', color = '#d64545', level = 100, includes = { 'leaddev', 'leadadmin' } },
+            { key = 'leaddev', label = 'Lead Developer', color = '#9b59b6', level = 90, includes = { 'dev', 'leadadmin' } },
+            { key = 'leadadmin', label = 'Lead Admin', color = '#3cc864', level = 80, includes = { 'admin' } },
+            { key = 'lorelead', label = 'Lore Lead', color = '#ffa500', level = 70, includes = { 'leadadmin', 'gamemaster' } },
+            { key = 'admin', label = 'Admin', color = '#3cc864', level = 60, includes = { 'moderator' } },
+            { key = 'dev', label = 'Developer', color = '#9b59b6', level = 50 },
+            { key = 'gamemaster', label = 'Game Master', color = '#ffa500', level = 45, includes = { 'moderator' } },
+            { key = 'moderator', label = 'Moderator', color = '#3d80cc', level = 40, includes = { 'support' } },
+            { key = 'support', label = 'Support', color = '#3d80cc', level = 20 },
+        },
+        grants = {
+            support = { 'characters.approve', 'tickets.view', 'tickets.cat.question', 'admin.notes.view' },
+            moderator = { 'admin.players', 'admin.kick', 'admin.warn', 'admin.notes.add', 'tickets.cat.playerreport',
+                'tickets.cat.adminrequest', 'help.edit', 'inventory.giveitem', 'inventory.view', 'admin.teleport',
+                'admin.bring', 'admin.revive', 'admin.noclip', 'admin.invisible', 'characters.revive' },
+            admin = { 'lcore.admin', 'admin.ban', 'admin.permban', 'admin.unban', 'tickets.all', 'dev.tools', 'admin.freeze',
+                'admin.godmode', 'characters.edit', 'inventory.clear' },
+            leadadmin = { 'help.purge', 'admin.spectate' },
+            dev = { 'dev.tools', 'tickets.view', 'tickets.cat.bugreport' },
+        },
+        restricted = {
+            ['tickets.manage'] = { manager = true },
+            ['admin.log'] = { manager = true },
+        },
+        -- Warn once in the console when a dotted permission is in neither list.
+        warnUnlisted = true,
+    },
+
+    -- Player-to-server requests (RPC) across all names, per player (Dashing's callback limit).
+    -- Each RPC keeps its own `rate` as well; this one catches a client flooding many names.
+    requests = { perSecond = 15, burst = 30, floodLogSeconds = 60 },
+
+    -- Server-to-player questions (RPC.ask): how long to wait for the answer.
+    askTimeoutMs = 10000,
+
+    -- Timed actions (progress bar, cancel on move or X).
+    actions = {
+        checkMs = 250,
+        moveTolerance = 1.5,          -- metres
+        busyMessage = "You're busy.",
+        allowWhileBusy = {},          -- action names allowed during a timed action: { eat = true }
+        cancelCommand = 'cancel',     -- false removes /cancel
+    },
+
+    -- Script teleports (VI:MP 0.3.5+ reports fast movement as suspicious).
+    movement = { teleportGraceMs = 15000, logSeconds = 60 },
+
+    -- The lcore_core_logs table: batched writes, and error reports from clients and servers.
+    logs = {
+        flushMs = 2000,
+        maxBatch = 100,
+        maxDataLength = 8000,
+        console = false,              -- true, or { ['category'] = true } to also print
+        errorRepeatMs = 60000,        -- the same error is logged once per this window
+        errorMaxLength = 1500,
+        clientErrorsPerMinute = 10,
+    },
+
+    -- Messages for commands registered with LCore.Commands.register.
+    commandText = {
+        denied = "You can't use that.",
+        throttled = 'Slow down.',
+        notReady = 'Not available right now, try again shortly.',
+        failed = 'Something went wrong.',
+        cantAct = "You can't do that right now.",
+    },
 }

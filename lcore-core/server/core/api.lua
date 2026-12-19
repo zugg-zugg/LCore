@@ -118,6 +118,47 @@ end
 function API.moduleState(name) return LCore.Modules.state(name) end
 function API.listModules() return LCore.Modules.list() end
 
+-- Roles (config/server.lua roles) ------------------------------------------------------
+
+function API.getRoles(src) return LCore.Permissions.roles(tonumber(src)) end
+function API.hasRole(src, key) return LCore.Permissions.hasRole(tonumber(src), key) end
+function API.getStaffLevel(src) return LCore.Permissions.staffLevel(tonumber(src)) end
+function API.getStaffRole(src) return LCore.Permissions.staffRole(tonumber(src)) end
+function API.listStaffRoles() return LCore.Permissions.listRoles() end
+
+-- Can act, logs, errors ---------------------------------------------------------------------
+
+function API.canAct(src, action, info) return LCore.canAct(tonumber(src), action, info) end
+
+function API.log(category, src, data)
+    return LCore.Logs.add(category, src, data, invoker() or LCore.resource)
+end
+
+function API.reportError(where, err, src)
+    LCore.reportError(where, err, invoker() or LCore.resource, tonumber(src))
+end
+
+function API.recentLogs(filter) return LCore.Logs.recent(filter) end
+
+-- Players, timed actions, notifications ------------------------------------------------------
+
+function API.getPlayerCoords(src) return LCore.Players.coords(src) end
+function API.getDistance(a, b) return LCore.Players.distance(a, b) end
+function API.isInRange(a, b, radius) return LCore.Players.inRange(a, b, radius) end
+function API.getPlayersInRange(origin, radius, opts) return LCore.Players.near(origin, radius, opts) end
+function API.resolvePlayer(input) return LCore.Platform.resolvePlayer(input) end
+function API.getIdentifier(src, kind) return LCore.Platform.getIdentifier(tonumber(src), kind) end
+function API.allowTeleport(src, ms) return LCore.Players.allowTeleport(src, ms) end
+
+function API.startAction(src, opts, cb) return LCore.Actions.start(src, opts, cb) end
+function API.cancelAction(src, reason) return LCore.Actions.cancel(src, reason) end
+function API.getAction(src) return LCore.Actions.get(src) end
+function API.isBusy(src) return LCore.Actions.isBusy(src) end
+
+-- Asks a player's client; cb(result) gets ok(data) or err (timeout, left, ...).
+function API.askClient(src, name, payload, cb) return LCore.RPC.ask(src, name, payload, cb) end
+function API.rpcFloodStats() return LCore.RPC.floodStats() end
+
 -- In VI:MP `exports` is a callable table (as in FiveM), so test for presence, not type.
 if exports ~= nil then
     for name, fn in pairs(API) do

@@ -3,7 +3,7 @@ game 'common' -- as used by VI:MP 0.3.4's bundled resources
 lua54 'yes'
 
 name 'lcore-core'
-description 'LCore core: accounts, characters, sessions and the shared UI shell for VI:MP'
+description 'LCore core: accounts, characters, sessions, roles, logs, timed actions and the shared UI shell for VI:MP'
 version '1.0.0'
 
 -- Load order matters: namespace, then config, then shared helpers.
@@ -14,6 +14,7 @@ shared_scripts {
     'config/core.lua',
     'config/ui.lua',
     'shared/validation.lua',
+    'shared/timers.lua',
 }
 
 server_scripts {
@@ -29,6 +30,8 @@ server_scripts {
     'server/core/sessions.lua',
     'server/core/rpc.lua',
     'server/core/commands.lua',
+    'server/core/notify.lua',
+    'server/core/players.lua',
     -- Core modules only register themselves; boot.lua orders them by dependency.
     'server/modules/*/module.lua',
     'server/core/api.lua',

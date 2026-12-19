@@ -101,5 +101,5 @@ function S.close(src, reason)
     if not s then return end
     LCore.Hooks.emit('session:closing', src, s, reason)
     sessions[src] = nil
-    if LCore.RPC then LCore.RPC.forget(src) end
+    if LCore.RPC then LCore.RPC.forget(src) LCore.RPC.dropAsks(src) end
 end

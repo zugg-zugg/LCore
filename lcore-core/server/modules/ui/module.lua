@@ -16,6 +16,16 @@ LCore.Modules.register({
             RPC.push(src, 'ui:hudToggle', {})
         end)
 
+        -- One light/dark switch for every LCore page (from Dashing's dashing_utils /theme).
+        -- lcore-ui keeps the choice on the player's machine.
+        Commands.register('theme', {
+            console = false,
+            help = 'Switch every screen between light and dark',
+            args = { { name = 'mode', type = 'choice', optional = true, choices = { 'light', 'dark' } } },
+        }, function(src, args)
+            TriggerClientEvent('lcore-ui:theme', src, args.mode or 'toggle')
+        end)
+
         Commands.player('switchchar', { help = 'Save and go back to character select' }, function(src, session)
             LCore.Characters.unload(src, session, 'switch')
             RPC.push(src, 'session:stage', { stage = 'select' })

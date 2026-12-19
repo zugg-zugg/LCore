@@ -54,6 +54,40 @@ CreateThread(function()
     end
 end)
 
+-- Questions from the server (LCore.RPC.ask). Every LCore resource hears each question; only
+-- the one that registered the name answers. fn(payload) returns data or an ok/err result
+-- and may Wait().
+local answers = {}
+
+function RPC.answer(name, fn)
+    answers[name] = fn
+end
+
+RegisterNetEvent('lcore-core:ask', function(id, name, payload)
+    local fn = answers[name]
+    if not fn then return end
+    CreateThread(function()
+        local ok, res = pcall(fn, payload)
+        if not ok then
+            LCoreClient.reportError('answer ' .. tostring(name), res)
+            res = { ok = false, error = 'client_error', message = 'The client failed to answer.' }
+        elseif type(res) ~= 'table' or type(res.ok) ~= 'boolean' then
+            res = { ok = true, data = res }
+        end
+        TriggerServerEvent('lcore-core:answer', id, res)
+    end)
+end)
+
+-- Client script errors go to the server's lcore_core_logs (a few per minute at most).
+local sentErrors, errorMinute = 0, 0
+function LCoreClient.reportError(where, err)
+    local now = GetGameTimer()
+    if now - errorMinute > 60000 then errorMinute, sentErrors = now, 0 end
+    if sentErrors >= 5 then return end
+    sentErrors = sentErrors + 1
+    TriggerServerEvent('lcore-core:clientError', LCore.resource, tostring(where):sub(1, 120), tostring(err):sub(1, 1500))
+end
+
 local handlers = {}
 
 function Push.on(event, fn)

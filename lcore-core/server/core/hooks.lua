@@ -100,3 +100,15 @@ end
 function H.count(name)
     return handlers[name] and #handlers[name] or 0
 end
+
+-- Whether a player may do something right now (from Dashing's dashing_utils CanAct). Any
+-- resource can say no with a filter on 'player:canAct' returning a reason (text) or false:
+--   LCore.Hooks.on('player:canAct', function(allowed, src, action, info)
+--       if allowed == true and isCuffed(src) then return 'You are restrained.' end
+--   end)
+-- A filter that has nothing to say returns nil. Returns true, or false, reason.
+function LCore.canAct(src, action, info)
+    local res = H.filter('player:canAct', true, src, action, info or {})
+    if res == true then return true end
+    return false, type(res) == 'string' and res or nil
+end

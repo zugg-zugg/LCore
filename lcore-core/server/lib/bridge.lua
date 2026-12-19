@@ -108,3 +108,29 @@ function RPC.notify(src, message, kind)
     end
     RPC.push(src, 'ui:notify', { message = message, kind = kind or 'info' })
 end
+
+function RPC.ask(src, name, payload, cb) return core.askClient(src, name, payload, cb) end
+
+-- Can act, logs and errors (lcore-core keeps the table and the filters) --------------------------
+
+function LCore.canAct(src, action, info) return core.canAct(src, action, info) end
+
+LCore.Logs = {}
+function LCore.Logs.add(category, src, data) return core.log(category, src, data) end
+function LCore.Logs.recent(filter) return core.recentLogs(filter) end
+function LCore.reportError(where, err, src) pcall(core.reportError, where, err, src) end
+
+-- Players and timed actions ----------------------------------------------------------------
+
+LCore.Players = {}
+function LCore.Players.coords(src) return core.getPlayerCoords(src) end
+function LCore.Players.distance(a, b) return core.getDistance(a, b) end
+function LCore.Players.inRange(a, b, radius) return core.isInRange(a, b, radius) end
+function LCore.Players.near(origin, radius, opts) return core.getPlayersInRange(origin, radius, opts) end
+function LCore.Players.allowTeleport(src, ms) return core.allowTeleport(src, ms) end
+
+LCore.Actions = {}
+function LCore.Actions.start(src, opts, cb) return core.startAction(src, opts, cb) end
+function LCore.Actions.cancel(src, reason) return core.cancelAction(src, reason) end
+function LCore.Actions.get(src) return core.getAction(src) end
+function LCore.Actions.isBusy(src) return core.isBusy(src) end
