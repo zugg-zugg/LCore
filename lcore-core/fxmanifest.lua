@@ -43,7 +43,12 @@ server_scripts {
     'server/core/boot.lua',
 }
 
+-- The page's look and light/dark theme come from lcore-ui's kit (nui://lcore-ui/kit/...); the
+-- bridge passes the player's theme to the page.
+dependencies { 'lcore-ui' }
+
 client_scripts {
+    '@lcore-ui/client/bridge.lua',
     'client/platform.lua',
     'client/nui.lua',
     'client/main.lua',
@@ -59,7 +64,4 @@ files {
     'web/style.css',
     'web/app.js',
     'web/img/logo.png',
-    'web/fonts/Inter-latin.woff2',
-    'web/fonts/Inter-latin-ext.woff2',
-    'web/fonts/Inter-LICENSE.txt',
 }

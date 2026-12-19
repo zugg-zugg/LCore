@@ -9,7 +9,9 @@ adapted with his permission:
                           logs and error reports, timed actions, positions and
                           teleport grace, notifications, interaction points,
                           the UI kit with its light/dark switch, /coords,
-                          /diag, /notifytest, database backups)
+                          /diag, /notifytest, database backups; his kit's
+                          look also styles the login and character screens
+                          and LCore RPChat)
   dashing_characters  -> lcore-core, lcore-appearance
   dashing_inventory   -> lcore-inventory
   dashing_admin       -> lcore-admin

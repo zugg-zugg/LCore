@@ -4,19 +4,17 @@ lua54 'yes'
 
 name 'lcore-ui'
 description 'LCore UI: the shared kit (light and dark), the HUD (interaction menu, notifications, progress bar) and the theme switch'
-version '1.1.0'
+version '1.2.0'
 
 -- The kit and the HUD are based on Dashing's dashing_utils UI, used with his permission (see CREDITS).
 --
 -- Other pages load the kit across resources with nui://lcore-ui/kit/lcore.css and
 -- nui://lcore-ui/kit/lcore.js (VI:MP rewrites these to https://cfx-nui-lcore-ui/...), and add
--- '@lcore-ui/client/bridge.lua' to their client_scripts for the theme.
+-- '@lcore-ui/client/bridge.lua' to their client_scripts for the theme. Pages with movable
+-- windows and form controls (RPChat) also load kit/controls.css and kit/controls.js.
 --
 -- The VI:MP client only hands a resource's files to the browser when the resource has a
 -- ui_page (VI-MP client/scripts.cpp, startResource); the HUD page is that page.
---
--- kit.css and kit.js are the older Graphite kit, still copied into lcore-rpchat until RPChat
--- moves to this kit.
 
 client_scripts {
     'config.lua',
@@ -37,8 +35,8 @@ files {
     'kit/lcore.css',
     'kit/lcore.js',
     'client/bridge.lua',
-    'kit.css',
-    'kit.js',
+    'kit/controls.css',
+    'kit/controls.js',
     'fonts/Inter-latin.woff2',
     'fonts/Inter-latin-ext.woff2',
     'fonts/Inter-LICENSE.txt',

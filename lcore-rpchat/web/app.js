@@ -2,12 +2,13 @@
 // Security: every piece of message text is inserted with textContent, never as HTML.
 // Opened in a normal browser (no GetParentResourceName), the page runs on demo data so
 // it can be styled without the game.
-// Shared controls and the window engine come from kit/kit.js (window.LKit, synced from lcore-ui/).
+// The look, the light/dark theme and the window controls come from lcore-ui's kit
+// (nui://lcore-ui/kit/: lcore.css, controls.css, lcore.js, controls.js = window.LKit).
 'use strict';
 
 (() => {
   const K = window.LKit;
-  const VERSION = '1.3.0';
+  const VERSION = '1.4.0';
   const IN_GAME = typeof GetParentResourceName === 'function';
   const RES = IN_GAME ? GetParentResourceName() : 'lcore-rpchat';
   const $ = (id) => document.getElementById(id);
@@ -83,27 +84,25 @@
 
   // Settings ---------------------------------------------------------------------------------
   //
-  // Version 2 settings came with the Graphite look. Saved version 1 settings keep the player's
-  // choices that still mean the same (timestamps, log, speech, window place...); their old
-  // colours and theme are dropped so everyone starts from the new look.
+  // Version 3 settings came with the LCore kit look (Dashing's glass, light and dark). Older
+  // saved settings keep the player's choices that still mean the same (timestamps, log, speech,
+  // window place...); their old colours, theme and opacities are dropped so everyone starts
+  // from the new look.
 
-  const SETTINGS_V = 2;
+  const SETTINGS_V = 3;
   const CUSTOM_KEYS = ['theme', 'font', 'accent', 'surfaceAlpha', 'inputAlpha', 'shadow', 'speakerColors',
     'tintText', 'channelColors', 'snapEdges', 'snapGrid', 'window', 'locked', 'logWindow', 'helpWindow', 'settingsWindow'];
   const FLOAT_KEYS = ['logWindow', 'helpWindow', 'settingsWindow'];
-  const V1_DROPPED = ['theme', 'font', 'accent', 'shadow', 'channelColors', 'speakerColors', 'snapGrid'];
+  const OLD_DROPPED = ['theme', 'font', 'accent', 'surfaceAlpha', 'inputAlpha', 'shadow', 'channelColors', 'speakerColors', 'snapGrid'];
 
+  // '' is the theme's own accent (pink, darker on light glass).
   const ACCENTS = [
-    ['#8BAEDC', 'Blue gray'], ['#9CC3B4', 'Teal gray'], ['#8DAB9C', 'Sage'], ['#B3A6D9', 'Lavender'],
-    ['#C6A477', 'Sand'], ['#C98282', 'Rose'], ['#E8EAF0', 'White'],
+    ['', 'Theme pink'], ['#8FD3FF', 'Sky blue'], ['#B9A4FF', 'Lavender'], ['#7FE0B5', 'Mint'],
+    ['#FFB37E', 'Sunset'], ['#FFD49A', 'Gold'], ['#F6F3FF', 'White'],
   ];
-  // Speaker names: muted colours that read on Graphite, one per speaker.
-  const NAME_COLORS = ['#8BAEDC', '#B3A6D9', '#9CC3B4', '#D9BC93', '#D9A3B8', '#A3C9D9', '#C9C79B', '#B9B3E6', '#9FD0C0', '#E0B59C'];
-
-  function themeOf(id) {
-    const ui = S.cfg.ui;
-    return ui.themes[id] || ui.themes[ui.defaultTheme] || Object.values(ui.themes)[0] || {};
-  }
+  // Speaker names: one of ten colours per speaker. style.css gives each (--nc-0 .. --nc-9) a
+  // value for dark and for light glass.
+  const NAME_COLORS = 10;
 
   function defaults(ui) {
     const t = ui.themes[ui.defaultTheme] || Object.values(ui.themes)[0] || {};
@@ -111,9 +110,9 @@
       v: SETTINGS_V,
       theme: ui.defaultTheme,
       font: ui.font,
-      accent: isHex(t.accent) ? t.accent : '#8BAEDC',
-      surfaceAlpha: num(t.surfaceAlpha, 0.86),
-      inputAlpha: num(t.inputAlpha, 0.92),
+      accent: isHex(t.accent) ? t.accent : '',
+      surfaceAlpha: num(t.surfaceAlpha, 0.62),
+      inputAlpha: num(t.inputAlpha, 0.4),
       shadow: !!t.textOutline,
       fontSize: num(ui.fontSize, 13.5),
       density: ui.density === 'compact' ? 'compact' : 'comfort',
@@ -194,7 +193,7 @@
     for (const k of Object.keys(def)) {
       if (k === 'v') continue;
       if (!allowCustom && CUSTOM_KEYS.includes(k)) continue;
-      if (old && V1_DROPPED.includes(k)) continue;
+      if (old && OLD_DROPPED.includes(k)) continue;
       const v = saved[k];
       if (v === undefined || v === null) continue;
       if (k === 'window') {
@@ -216,7 +215,7 @@
     if (!tabsAllowed(S.cfg.ui)) out.tabs = [];
     if (typeof out.activeTab !== 'string' || !out.tabs.some((t) => t.id === out.activeTab)) out.activeTab = ALL_TAB;
     if (!S.cfg.ui.themes[out.theme]) out.theme = def.theme;
-    if (!isHex(out.accent)) out.accent = def.accent;
+    if (out.accent !== '' && !isHex(out.accent)) out.accent = def.accent;
     out.surfaceAlpha = clampN(out.surfaceAlpha, 0, 1, def.surfaceAlpha);
     out.inputAlpha = clampN(out.inputAlpha, 0, 1, def.inputAlpha);
     out.fontSize = clampN(out.fontSize, 10, 24, 13.5);
@@ -230,11 +229,6 @@
     return out;
   }
 
-  function rgba(hex, a) {
-    const n = parseInt(String(hex).slice(1, 7), 16) || 0;
-    return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${Math.min(1, Math.max(0, a))})`;
-  }
-
   let saveTimer = null;
   function saveSettings() {
     clearTimeout(saveTimer);
@@ -243,15 +237,14 @@
 
   function applySettings() {
     const s = S.settings;
-    const t = themeOf(s.theme);
     const set = (k, v) => root.style.setProperty(k, v);
+    // Colours come from the kit's light/dark tokens; the player sets the glass and input
+    // opacity (--sa, --ia), the font and, if they like, an accent of their own.
     set('--font', `'${s.font}', 'Inter', 'Segoe UI', system-ui, sans-serif`);
     set('--fs', `${s.fontSize}px`);
-    set('--surface', rgba(t.surface || '#171A20', s.surfaceAlpha));
-    set('--elevated', rgba(t.elevated || '#222731', s.inputAlpha));
-    set('--text', t.text || '#E8EAF0');
-    set('--muted', t.muted || '#929AA8');
-    set('--accent', s.accent);
+    set('--sa', String(s.surfaceAlpha));
+    set('--ia', String(s.inputAlpha));
+    if (s.accent) set('--accent', s.accent); else root.style.removeProperty('--accent');
     set('--fade', `${s.closeFadeMs}ms`);
     const b = document.body.classList;
     b.toggle('contrast', !!s.contrast);
@@ -296,7 +289,7 @@
 
   function speakerColor(sid) {
     if (S.settings.contrast || sid === null || !Number.isFinite(sid)) return null;
-    return NAME_COLORS[Math.abs(Math.round(sid) * 7 + 3) % NAME_COLORS.length];
+    return `var(--nc-${Math.abs(Math.round(sid) * 7 + 3) % NAME_COLORS})`;
   }
 
   function chanDef(id) { return S.cfg.channels.find((c) => c.id === id); }
@@ -822,7 +815,13 @@
 
   function setChannel(id) {
     S.channel = id;
-    if (channelPicker) channelPicker.set(id);
+    if (channelPicker) {
+      channelPicker.set(id);
+      // The picker is a chip in the channel's colour; local speech keeps the accent.
+      const col = id === S.cfg.defaultChannel ? null : channelColor(id);
+      if (col) channelPicker.el.style.setProperty('--channel-color', col);
+      else channelPicker.el.style.removeProperty('--channel-color');
+    }
     updatePlaceholder();
   }
 
@@ -1082,7 +1081,7 @@
 
   // Windows: moving, resizing, snapping ---------------------------------------------------------
   //
-  // kit.js moves and resizes every window. Here: where they start, the snapping, and saving.
+  // The kit (controls.js) moves and resizes every window. Here: where they start, the snapping, and saving.
 
   // Edges pull the window in as it moves; the grid (if on) applies when it is let go.
   function snapRect(r, mode, end, min) {
@@ -1695,8 +1694,8 @@
         onChange: (v) => {
           const t = S.cfg.ui.themes[v];
           if (!t) return;
-          Object.assign(s, { theme: v, surfaceAlpha: num(t.surfaceAlpha, 0.86), inputAlpha: num(t.inputAlpha, 0.92), shadow: !!t.textOutline });
-          if (isHex(t.accent)) s.accent = t.accent;
+          Object.assign(s, { theme: v, surfaceAlpha: num(t.surfaceAlpha, 0.62), inputAlpha: num(t.inputAlpha, 0.4), shadow: !!t.textOutline });
+          s.accent = isHex(t.accent) ? t.accent : '';
           changed(true);
           refreshSettings();
         },
@@ -1707,8 +1706,8 @@
         onChange: (v) => { s.font = v; changed(false); } });
       font.disable(off);
       row(style, 'Font', font);
-      const accents = ACCENTS.map(([hex, label]) => ({ value: hex, label, swatch: hex }));
-      if (!accents.some((a) => a.value.toLowerCase() === s.accent.toLowerCase())) accents.push({ value: s.accent, label: 'Theme accent', swatch: s.accent });
+      const accents = ACCENTS.map(([hex, label]) => ({ value: hex, label, swatch: hex || 'var(--lc-pink)' }));
+      if (!accents.some((a) => a.value.toLowerCase() === s.accent.toLowerCase())) accents.push({ value: s.accent, label: 'Custom', swatch: s.accent });
       const accent = K.dropdown({ items: accents, value: accents.find((a) => a.value.toLowerCase() === s.accent.toLowerCase()).value, label: 'Accent',
         onChange: (v) => { s.accent = v; changed(false); } });
       accent.disable(off);
@@ -2068,13 +2067,13 @@
     const demo = {
       you: 2, defaultChannel: 'local', maxLength: 300, typingEnabled: true, afkEnabled: true,
       channels: [
-        ch('local', 'Local', 'speech', '#E8EAF0', { selectable: true, tts: true }),
-        ch('whisper', 'Whisper', 'whisper', '#AEB5C1', { selectable: true }),
-        ch('shout', 'Shout', 'shout', '#D9BC93', { selectable: true }),
-        ch('ooc', 'OOC', 'ooc', '#AEB5C1', { selectable: true, prefix: '[OOC]' }),
-        ch('radio', 'Radio', 'radio', '#9CC3B4', { selectable: true }),
-        ch('me', '/me', 'action', '#C9CED8'),
-        ch('private', 'Private', 'private', '#8BAEDC', { prefix: '[PM]' }),
+        ch('local', 'Local', 'speech', '#F6F3FF', { selectable: true, tts: true }),
+        ch('whisper', 'Whisper', 'whisper', '#8FD3FF', { selectable: true }),
+        ch('shout', 'Shout', 'shout', '#FFD49A', { selectable: true }),
+        ch('ooc', 'OOC', 'ooc', '#B3ACCD', { selectable: true, prefix: '[OOC]' }),
+        ch('radio', 'Radio', 'radio', '#8FD3FF', { selectable: true }),
+        ch('me', '/me', 'action', '#FFB3D4'),
+        ch('private', 'Private', 'private', '#FF7EB6', { prefix: '[PM]' }),
       ],
       ui: {
         openKey: 'T', allowCustomization: true, timestamps: { enabled: true, format: 'HH:mm' },
@@ -2082,15 +2081,15 @@
         startLocked: true, closeOnSend: true, density: 'comfort', fontSize: 13.5,
         features: { replies: true, threads: true, bookmarks: true, copy: true, search: true },
         helpWindow: { width: 520, height: 440 },
-        maxQueued: 10, snapping: { edgePx: 18, gridPx: 10 }, defaultTheme: 'graphite',
+        maxQueued: 10, snapping: { edgePx: 18, gridPx: 10 }, defaultTheme: 'glass',
         fonts: ['Inter', 'Segoe UI', 'Arial', 'Verdana', 'Consolas'],
         themes: {
-          graphite: { label: 'Graphite', surface: '#171A20', surfaceAlpha: 0.86, elevated: '#222731', inputAlpha: 0.92, text: '#E8EAF0', muted: '#929AA8', accent: '#8BAEDC', textOutline: false },
-          solid: { label: 'Graphite solid', surface: '#14171C', surfaceAlpha: 0.97, elevated: '#222731', inputAlpha: 1, text: '#E8EAF0', muted: '#929AA8', accent: '#8BAEDC', textOutline: false },
-          clear: { label: 'Clear', surface: '#101216', surfaceAlpha: 0, elevated: '#101216', inputAlpha: 0.55, text: '#F2F4F8', muted: '#B4BAC6', accent: '#8BAEDC', textOutline: true },
+          glass: { label: 'Glass', surfaceAlpha: 0.62, inputAlpha: 0.4, textOutline: false },
+          solid: { label: 'Solid', surfaceAlpha: 0.97, inputAlpha: 0.7, textOutline: false },
+          clear: { label: 'Clear', surfaceAlpha: 0, inputAlpha: 0.45, textOutline: true },
         },
         font: 'Inter', window: { x: 28, y: 340, width: 480, height: 430 },
-        ttsAllowed: true, systemColor: '#C6A477', errorColor: '#C98282',
+        ttsAllowed: true, systemColor: '#FFD49A', errorColor: '#FF8A9A',
         tabs: { enabled: true, max: 6, defaults: [
           { name: 'Radio', channels: ['radio'], send: 'radio' },
           { name: 'OOC', channels: ['ooc', 'private'], send: 'ooc' },

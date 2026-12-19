@@ -24,29 +24,11 @@ LCore.Config.UI = {
         rememberByDefault = true,   -- the box starts ticked for players with nothing saved
     },
 
-    -- Graphite theme (see "ui references/" and the design canvas). The four brand colours at
-    -- the end are the nightlife accents: used only on the full-screen login / character /
-    -- loading screens, never on in-game overlays.
-    theme = {
-        font = "'Inter', 'Segoe UI', system-ui, sans-serif",
-        backdrop = 'rgba(11, 12, 18, 0.94)',   -- full-screen layer behind login / character select
-        surface = 'rgba(23, 26, 32, 0.86)',    -- cards and panels
-        surfaceAlt = 'rgba(34, 39, 49, 0.92)', -- inputs, list rows
-        border = 'rgba(53, 60, 72, 0.9)',
-        text = '#e8eaf0',
-        muted = '#929aa8',
-        accent = '#8baedc',
-        accentText = '#101216',
-        danger = '#c98282',
-        success = '#8dab9c',
-        warning = '#c6a477',
-        radius = '10px',
-        panelWidth = '420px',
-        brandTeal = '#6fe3d6',
-        brandPink = '#e86aa6',
-        brandSunset = '#f4a06b',
-        brandDusk = '#6b4bb8',
-    },
+    -- The look comes from lcore-ui's kit (Dashing's glass, light and dark; /theme switches it
+    -- on every LCore page). Any token of web/style.css may be overridden here: a key in
+    -- camelCase becomes the CSS variable, e.g. accent = '#8FD3FF' sets --accent and
+    -- panelWidth = '460px' sets --panel-width. Leave it empty to use the kit as it is.
+    theme = {},
 
     hud = {
         enabled = true,
