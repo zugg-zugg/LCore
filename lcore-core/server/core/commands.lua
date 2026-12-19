@@ -33,7 +33,32 @@ local function deliver(src, res)
     end
 end
 
-local function run(name, src, handler, ...)
+-- Staff commands: the arguments as text, with the ones listed in opts.secret (1-based
+-- positions, such as a new password) masked so they never reach a console or the logs.
+local function shownArgs(args, opts)
+    local hide = {}
+    for _, i in ipairs(opts and opts.secret or {}) do hide[i] = true end
+    local out = {}
+    for i, a in ipairs(args or {}) do out[i] = hide[i] and '***' or tostring(a) end
+    return table.concat(out, ' ')
+end
+
+local function actorOf(src)
+    if src == 0 then return 'console' end
+    return (LCore.Platform.getName(src) or '?') .. '#' .. src
+end
+
+-- Every staff command lands in the logs as admin:<name>, with who ran it and the outcome.
+local function logStaff(name, src, args, opts, res)
+    if not LCore.Logs then return end
+    local failed = LCore.isResult(res) and not res.ok
+    LCore.Logs.add('admin:' .. name, src ~= 0 and src or nil, {
+        actor = actorOf(src), args = shownArgs(args, opts), ok = not failed,
+        error = failed and (res.error or 'failed') or nil,
+    })
+end
+
+local function run(name, src, handler, onDone, ...)
     local args = table.pack(...)
     CreateThread(function()
         local ok, res = pcall(handler, table.unpack(args, 1, args.n))
@@ -41,6 +66,7 @@ local function run(name, src, handler, ...)
             LCore.Log.error('command', '/%s failed: %s', name, tostring(res))
             res = LCore.err('internal_error', 'Command failed.')
         end
+        if onDone then onDone(res) end
         deliver(src, res)
     end)
 end
@@ -54,9 +80,9 @@ function C.admin(name, opts, handler)
             return C.reply(src, 'You do not have permission to use /' .. name .. '.', 'error')
         end
         if src ~= 0 then
-            LCore.Log.info('admin', '%s (%d) ran: /%s %s', LCore.Platform.getName(src) or '?', src, name, table.concat(args or {}, ' '))
+            LCore.Log.info('admin', '%s (%d) ran: /%s %s', LCore.Platform.getName(src) or '?', src, name, shownArgs(args, opts))
         end
-        run(name, src, handler, src, args or {}, raw or '')
+        run(name, src, handler, function(res) logStaff(name, src, args, opts, res) end, src, args or {}, raw or '')
     end, true)
     C.list[#C.list + 1] = { name = name, usage = opts.usage or '', help = opts.help or '', admin = true }
 end
@@ -71,7 +97,7 @@ function C.player(name, opts, handler)
         if not s or not LCore.Sessions.stageAllowed(stage, s.stage) then
             return C.reply(src, 'You need to be playing a character to use /' .. name .. '.')
         end
-        run(name, src, handler, src, s, args or {}, raw or '')
+        run(name, src, handler, nil, src, s, args or {}, raw or '')
     end, false)
     C.list[#C.list + 1] = { name = name, usage = opts.usage or '', help = opts.help or '', admin = false }
 end
@@ -264,8 +290,10 @@ local function dispatch(name, src, args, raw)
         if not ok then
             LCore.Log.error('command', '/%s failed: %s', name, tostring(res))
             if LCore.reportError then LCore.reportError('/' .. name, res) end
+            if o.perm then logStaff(name, src, args, o, LCore.err('internal_error', 'failed')) end
             return refuse(src, text('failed'))
         end
+        if o.perm then logStaff(name, src, args, o, res) end
         deliver(src, res)
     end)
 end

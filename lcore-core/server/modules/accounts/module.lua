@@ -100,6 +100,7 @@ A.authenticate = LCore.guard('accounts', function(username, password)
             lockUntil = now + cfg().lockMinutes * 60
             fails = 0
             LCore.Log.warn('accounts', 'account #%s locked after repeated failed logins', tostring(row.id))
+            if LCore.Logs then LCore.Logs.add('account:locked', nil, { accountId = row.id, username = row.username, minutes = cfg().lockMinutes }) end
         end
         DB.exec('UPDATE lcore_core_accounts SET failed_attempts = ?, locked_until = ? WHERE id = ?', { fails, lockUntil, row.id })
         return invalid
@@ -142,6 +143,7 @@ function A.startSession(src, session, account)
     DB.exec('UPDATE lcore_core_accounts SET last_license = ? WHERE id = ?', { session.license or '', account.id })
     LCore.Sessions.setStage(session, 'select')
     LCore.Log.info('accounts', '%s (%d) logged in as %s (#%d)', session.name, src, account.username, account.id)
+    if LCore.Logs then LCore.Logs.add('account:login', src, { username = account.username, license = session.license }) end
     LCore.Hooks.emit('account:login', src, LCore.Sessions.publicView(session))
     LCore.RPC.push(src, 'session:stage', { stage = 'select', username = account.username })
     return ok({ username = account.username })
@@ -154,12 +156,16 @@ function A.endSession(src, session)
     LCore.Hooks.emit('account:logout', src, accountId, username)
 end
 
-local function onFailedLogin(src, session, result)
+local function onFailedLogin(src, session, result, username)
+    if LCore.Logs then
+        LCore.Logs.add('account:loginFailed', src, { username = tostring(username or ''):sub(1, 64), reason = result.error, license = session.license })
+    end
     if result.error ~= 'invalid_credentials' then return result end
     session.failedLogins = (session.failedLogins or 0) + 1
     local max = cfg().maxFailedLoginsPerConnection
     if session.failedLogins >= max then
         LCore.Log.warn('accounts', '%s (%d) kicked after %d failed logins', session.name, src, session.failedLogins)
+        if LCore.Logs then LCore.Logs.add('account:kicked', src, { attempts = session.failedLogins, license = session.license }) end
         SetTimeout(250, function() LCore.Platform.drop(src, 'Too many failed login attempts.') end)
     end
     result.details = { attemptsLeft = math.max(0, max - session.failedLogins) }
@@ -203,7 +209,7 @@ LCore.Modules.register({
         }, function(src, session, p)
             local res = A.authenticate(p.username, p.password)
             if LCore.Sessions.get(src) ~= session then return err('gone', 'Session ended.') end
-            if not res.ok then return onFailedLogin(src, session, res) end
+            if not res.ok then return onFailedLogin(src, session, res, p.username) end
             return A.startSession(src, session, res.data)
         end)
 
@@ -213,6 +219,7 @@ LCore.Modules.register({
             local res = A.register(p.username, p.password, session.license)
             if LCore.Sessions.get(src) ~= session then return err('gone', 'Session ended.') end
             if not res.ok then return res end
+            if LCore.Logs then LCore.Logs.add('account:register', src, { accountId = res.data.id, username = res.data.username, license = session.license }) end
             return A.startSession(src, session, res.data)
         end)
 
@@ -226,8 +233,10 @@ LCore.Modules.register({
         LCore.RPC.register('auth:changePassword', {
             stage = { 'select', 'playing' }, exclusive = true, rate = { max = 3, per = 60000 },
             schema = { currentPassword = { type = 'string', max = 200 }, newPassword = { type = 'string', max = 200 } },
-        }, function(_, session, p)
-            return A.changePassword(session.accountId, p.currentPassword, p.newPassword)
+        }, function(src, session, p)
+            local res = A.changePassword(session.accountId, p.currentPassword, p.newPassword)
+            if LCore.Logs then LCore.Logs.add('account:passwordChange', src, { ok = res.ok, error = not res.ok and res.error or nil }) end
+            return res
         end)
 
         LCore.Hooks.on('session:closing', function(src, session)

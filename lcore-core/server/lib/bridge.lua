@@ -118,6 +118,8 @@ function LCore.canAct(src, action, info) return core.canAct(src, action, info) e
 LCore.Logs = {}
 function LCore.Logs.add(category, src, data) return core.log(category, src, data) end
 function LCore.Logs.recent(filter) return core.recentLogs(filter) end
+function LCore.Logs.after(lastId, limit, filter) return core.logsAfter(lastId, limit, filter) end
+function LCore.Logs.define(category, policy) return core.defineLog(category, policy) end
 function LCore.reportError(where, err, src) pcall(core.reportError, where, err, src) end
 
 -- Players and timed actions ----------------------------------------------------------------

@@ -510,10 +510,14 @@ function H.chatLines(src)
     return out
 end
 
--- Runs every resource's suites, core first, each in a thread of that resource.
+-- Runs every resource's suites, each in a thread of that resource. lcore-core goes last: its
+-- end-to-end suite finishes by stopping lcore-core, which the others need running.
 function H.runTests()
     local total = { passed = 0, failed = 0, failures = {} }
-    for _, name in ipairs(H.resourceOrder) do
+    local order = {}
+    for _, name in ipairs(H.resourceOrder) do if name ~= 'lcore-core' then order[#order + 1] = name end end
+    if H.resources['lcore-core'] then order[#order + 1] = 'lcore-core' end
+    for _, name in ipairs(order) do
         local LC = H.resources[name].env.LCore
         if LC and LC.Tests and #LC.Tests.suites > 0 then
             print('== ' .. name)

@@ -233,6 +233,7 @@ LCore.Modules.register({
             editing[src] = nil
             LCore.Platform.setBucket(src, LCore.Config.Server.spawn.bucket or 0)
             LCore.Log.info('appearance', '%s (%d) saved the look of #%d', session.username or '?', src, session.character.id)
+            LCore.Logs.add('appearance:save', src, { model = model })
             return ok({ message = 'Appearance saved.' })
         end)
 

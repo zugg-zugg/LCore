@@ -104,6 +104,24 @@ LCore.Config.Server = {
         maxBatch = 100,
         maxDataLength = 8000,
         console = false,              -- true, or { ['category'] = true } to also print
+        retainDays = 30,              -- default; 0 keeps rows forever
+        purgeEveryMinutes = 60,
+        purgeChunk = 1000,            -- rows per DELETE, so a purge never holds the database long
+        -- Severity (info, notice, warn, high, critical) and retention by category. A family
+        -- ('admin:*') covers every category that starts with it; an exact name wins over it.
+        categories = {
+            ['admin:*'] = { severity = 'notice', retainDays = 365 },
+            ['command:denied'] = { severity = 'notice', retainDays = 90 },
+            ['account:loginFailed'] = { severity = 'notice', retainDays = 90 },
+            ['account:locked'] = { severity = 'warn', retainDays = 90 },
+            ['account:*'] = { retainDays = 90 },
+            ['money:changed'] = { retainDays = 90 },
+            ['error:*'] = { severity = 'warn', retainDays = 14 },
+            ['rpc:flood'] = { severity = 'warn' },
+            ['player:moveSuspicious'] = { severity = 'warn', retainDays = 90 },
+            ['inventory:weaponmismatch'] = { severity = 'high', retainDays = 90 },
+            ['devtools:*'] = { retainDays = 7 },
+        },
         errorRepeatMs = 60000,        -- the same error is logged once per this window
         errorMaxLength = 1500,
         clientErrorsPerMinute = 10,

@@ -85,7 +85,7 @@ LCore.Modules.register({
             for _, line in ipairs(lines) do Commands.reply(src, line) end
         end)
 
-        Commands.admin('resetpassword', { usage = '<username> <newPassword>', help = 'Set an account password' }, function(src, args)
+        Commands.admin('resetpassword', { usage = '<username> <newPassword>', help = 'Set an account password', secret = { 2 } }, function(src, args)
             local account = LCore.Accounts.findByUsername(args[1])
             if not account then return err('not_found', 'No account named ' .. tostring(args[1]) .. '.') end
             local res = LCore.Accounts.setPassword(U.toInteger(account.id), args[2])

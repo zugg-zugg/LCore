@@ -82,11 +82,21 @@ end
 
 -- Must run inside a transaction. delta may be negative. `account` is whitelisted before it
 -- is placed in SQL; values are always bound.
+-- One money:changed log row per change, written only if the change commits.
+local function logChange(characterId, account, delta, balance, reason, relatedId)
+    DB.afterCommit(function()
+        LCore.Logs.add('money:changed', nil, { character = characterId, account = account, delta = delta,
+            balance = balance, reason = cleanReason(reason), related = relatedId })
+    end)
+end
+
 local function adjust(characterId, account, delta, reason, relatedId)
     if not E.ACCOUNTS[account] then DB.abort('invalid_account', 'Account must be cash or bank.') end
     if account == 'cash' then
         local r = cash(delta > 0 and 'addCash' or 'removeCash', characterId, math.abs(delta), cleanReason(reason), relatedId)
-        return DB.must(r).balance
+        local balance = DB.must(r).balance
+        logChange(characterId, account, delta, balance, reason, relatedId)
+        return balance
     end
     E.ensureWallet(characterId)
     local current = balanceOf(characterId, account)
@@ -104,6 +114,7 @@ local function adjust(characterId, account, delta, reason, relatedId)
     end
     E.log(characterId, 'money', account, delta, newBalance, reason, relatedId)
     DB.afterCommit(function() notifyChange(characterId, account, delta, newBalance, cleanReason(reason)) end)
+    logChange(characterId, account, delta, newBalance, reason, relatedId)
     return newBalance
 end
 
