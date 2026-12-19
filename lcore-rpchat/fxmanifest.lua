@@ -41,7 +41,7 @@ server_scripts {
 dependencies { 'lcore-ui' }
 
 client_scripts {
-    '@lcore-ui/client/bridge.lua',
+    'include.lua',
     'client/adapter.lua',
     'client/keys.lua',
     'client/main.lua',

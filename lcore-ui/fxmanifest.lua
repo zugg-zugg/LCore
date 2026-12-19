@@ -9,8 +9,9 @@ version '1.2.0'
 -- The kit and the HUD are based on Dashing's dashing_utils UI, used with his permission (see CREDITS).
 --
 -- Other pages load the kit across resources with nui://lcore-ui/kit/lcore.css and
--- nui://lcore-ui/kit/lcore.js (VI:MP rewrites these to https://cfx-nui-lcore-ui/...), and add
--- '@lcore-ui/client/bridge.lua' to their client_scripts for the theme. Pages with movable
+-- nui://lcore-ui/kit/lcore.js (VI:MP rewrites these to https://cfx-nui-lcore-ui/...), and load
+-- client/bridge.lua for the theme from their include.lua (VI:MP does not send '@' client
+-- entries to players). Pages with movable
 -- windows and form controls (RPChat) also load kit/controls.css and kit/controls.js.
 --
 -- The VI:MP client only hands a resource's files to the browser when the resource has a

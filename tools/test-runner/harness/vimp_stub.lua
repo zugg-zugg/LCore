@@ -316,7 +316,13 @@ function GetCurrentResourceName() return 'harness' end
 
 -- Resource files, kept in memory.
 H.files = {}
-function LoadResourceFile(res, path) return H.files[res .. '/' .. path] end
+-- Saved files first, then the resource's file on disk (read by run.js), as on a server.
+function LoadResourceFile(res, path)
+    local saved = H.files[res .. '/' .. path]
+    if saved ~= nil then return saved end
+    if __readResourceFile and not path:find('..', 1, true) then return __readResourceFile(res, path) end
+    return nil
+end
 function SaveResourceFile(res, path, data, len)
     H.files[res .. '/' .. path] = data
     return true

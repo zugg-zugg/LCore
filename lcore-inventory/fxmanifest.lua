@@ -9,9 +9,7 @@ version '2.0.0'
 dependencies { 'lcore-core', 'lcore-ui', 'lcore-economy' }
 
 shared_scripts {
-    '@lcore-core/shared/lcore.lua',
-    '@lcore-core/config/core.lua',
-    '@lcore-core/shared/timers.lua',
+    'include.lua',
     'config.lua',
 }
 
@@ -44,9 +42,6 @@ server_scripts {
 }
 
 client_scripts {
-    '@lcore-ui/client/bridge.lua',
-    '@lcore-core/client/platform.lua',
-    '@lcore-core/client/lib.lua',
     'client/game.lua',
     'client/main.lua',
     'client/drops.lua',
