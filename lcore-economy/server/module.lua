@@ -3,6 +3,11 @@
 -- validated (positive whole amounts, whitelisted accounts, no overdrafts) and logged.
 -- CHECK constraints make a negative balance impossible even if a bug slipped through.
 --
+-- Cash is an item (from Dashing's dashing_inventory): the cash item in the character's
+-- pockets, kept by lcore-inventory. This module keeps the bank; cash calls go to the
+-- inventory, which writes the ledger row and emits money:changed for cash. The old cash
+-- column stays at 0 (its balances moved into pockets with lcore-inventory 2.0).
+--
 -- Hook emitted after commit: money:changed (characterId, account, delta, newBalance, reason)
 -- Other resources use it through exports['lcore-economy'] (server/api.lua).
 
@@ -15,6 +20,24 @@ LCore.Economy = E
 E.ACCOUNTS = { cash = true, bank = true }
 
 local function cfg() return LCore.Config.Economy end
+
+local Inventory = LCore.use('lcore-inventory')
+
+-- Calls lcore-inventory for cash; aborts with a clear reason when it is not running.
+local function cash(fn, ...)
+    local good, res = pcall(Inventory[fn], ...)
+    if not good then
+        local a = DB.parseAbort(res)
+        if a then DB.abort(a.code, a.message, a.details) end
+        DB.abort('inventory_off', 'Cash is unavailable right now (the inventory is not running).')
+    end
+    return res
+end
+
+local function cashOf(characterId)
+    local good, n = pcall(Inventory.getCash, characterId)
+    return good and U.toInteger(n) or 0
+end
 
 local function cleanReason(reason)
     if type(reason) ~= 'string' then return 'unspecified' end
@@ -33,12 +56,10 @@ end
 
 -- Creates the wallet row if missing (characters made before this module was installed).
 function E.ensureWallet(characterId)
-    local res = DB.exec('INSERT OR IGNORE INTO lcore_economy_money (character_id, cash, bank, updated_at) VALUES (?, ?, ?, ?)',
-        { characterId, cfg().startingCash, cfg().startingBank, U.now() })
-    if res.affectedRows > 0 then
-        E.log(characterId, 'money', 'cash', cfg().startingCash, cfg().startingCash, 'starting_balance')
-        E.log(characterId, 'money', 'bank', cfg().startingBank, cfg().startingBank, 'starting_balance')
-    end
+    if DB.single('SELECT character_id FROM lcore_economy_money WHERE character_id = ?', { characterId }) then return end
+    DB.exec('INSERT INTO lcore_economy_money (character_id, cash, bank, updated_at) VALUES (?, 0, ?, ?)',
+        { characterId, cfg().startingBank, U.now() })
+    E.log(characterId, 'money', 'bank', cfg().startingBank, cfg().startingBank, 'starting_balance')
 end
 
 -- Ledger row. Used for money and (by the inventory module) for items.
@@ -63,6 +84,10 @@ end
 -- is placed in SQL; values are always bound.
 local function adjust(characterId, account, delta, reason, relatedId)
     if not E.ACCOUNTS[account] then DB.abort('invalid_account', 'Account must be cash or bank.') end
+    if account == 'cash' then
+        local r = cash(delta > 0 and 'addCash' or 'removeCash', characterId, math.abs(delta), cleanReason(reason), relatedId)
+        return DB.must(r).balance
+    end
     E.ensureWallet(characterId)
     local current = balanceOf(characterId, account)
     local newBalance = current + delta
@@ -86,8 +111,8 @@ E.getBalance = LCore.guard('economy', function(characterId)
     local r = resolveCharacter(characterId)
     if not r.ok then return r end
     E.ensureWallet(r.data)
-    local row = DB.single('SELECT cash, bank FROM lcore_economy_money WHERE character_id = ?', { r.data })
-    return ok({ cash = U.toInteger(row.cash) or 0, bank = U.toInteger(row.bank) or 0 })
+    local row = DB.single('SELECT bank FROM lcore_economy_money WHERE character_id = ?', { r.data })
+    return ok({ cash = cashOf(r.data), bank = U.toInteger(row.bank) or 0 })
 end)
 
 function E.addMoney(characterId, account, amount, reason)
@@ -176,7 +201,10 @@ LCore.Modules.register({
     onStart = function()
         local Hooks, Commands = LCore.Hooks, LCore.Commands
 
-        Hooks.on('character:creating', function(character) E.ensureWallet(character.id) end)
+        Hooks.on('character:creating', function(character)
+            E.ensureWallet(character.id)
+            if cfg().startingCash > 0 then DB.must(cash('addCash', character.id, cfg().startingCash, 'starting_balance')) end
+        end)
         Hooks.on('character:deleting', function(character)
             -- The ledger is kept for auditing; only the live balance is removed.
             DB.exec('DELETE FROM lcore_economy_money WHERE character_id = ?', { character.id })
@@ -184,8 +212,8 @@ LCore.Modules.register({
         Hooks.on('character:loaded', function(src, character) E.pushHud(src, character.id) end)
 
         Hooks.on('character:summary', function(summary, characterId)
-            local row = DB.single('SELECT cash, bank FROM lcore_economy_money WHERE character_id = ?', { characterId })
-            summary.cash = row and U.toInteger(row.cash) or cfg().startingCash
+            local row = DB.single('SELECT bank FROM lcore_economy_money WHERE character_id = ?', { characterId })
+            summary.cash = cashOf(characterId)
             summary.bank = row and U.toInteger(row.bank) or cfg().startingBank
             return summary
         end)

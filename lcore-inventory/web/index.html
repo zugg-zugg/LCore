@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<!-- lcore-inventory window. Based on Dashing's dashing_inventory (ui/), used with his permission. -->
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>lcore-inventory</title>
+<link rel="stylesheet" href="nui://lcore-ui/kit/lcore.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" class="hidden">
+    <nav class="pills" id="tabs"></nav>
+
+    <section class="glass panel" id="lPanel" data-side="l">
+        <header class="handle">
+            <div class="eyebrow">Inventory</div>
+            <h1 id="lTitle">Pockets</h1>
+        </header>
+        <div class="meta"><span id="lSlots"></span><span id="lWeight"></span></div>
+        <div class="bar"><i id="lBar"></i></div>
+        <div class="grid" id="lGrid"></div>
+        <div class="divider"></div>
+        <div class="detail" id="detail"></div>
+    </section>
+
+    <section class="glass panel" id="rPanel" data-side="r">
+        <header class="handle">
+            <div class="eyebrow" id="rEyebrow">Nearby</div>
+            <h1 id="rTitle"></h1>
+        </header>
+        <div class="meta"><span id="rSlots"></span><span id="rWeight"></span></div>
+        <div class="bar"><i id="rBar"></i></div>
+        <div class="grid" id="rGrid"></div>
+    </section>
+
+    <div class="keys">
+        <span>Move<b class="k">Drag</b></span>
+        <span>Half<b class="k">Shift</b></span>
+        <span>Drop<b class="k">Drag out</b></span>
+        <span>Use<b class="k">Double-click</b></span>
+        <span>Close<b class="k">Esc</b></span>
+    </div>
+
+</div>
+<script src="nui://lcore-ui/kit/lcore.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

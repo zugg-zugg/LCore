@@ -511,7 +511,6 @@
   // ---------------------------------------------------------------- panels
 
   const panels = {
-    inventory: { title: 'Inventory', render: renderInventory },
     shop: { title: 'Shop', render: renderShop },
     settings: { title: 'Settings', render: renderSettings },
   };
@@ -531,32 +530,6 @@
     state.panel = null;
     $('#panel').classList.add('hidden');
     if (!silent) post('close');
-  }
-
-  async function renderInventory() {
-    const res = await rpc('inventory:get');
-    if (state.panel !== 'inventory') return;
-    const body = $('#panel-body');
-    if (!res.ok) return body.replaceChildren(h('div', { class: 'empty', text: res.message }));
-    const inv = res.data;
-    const rows = inv.items.map((it) => h('div', { class: 'list-row' },
-      h('div', { class: 'grow' },
-        h('div', { text: `${it.label} × ${it.count}` }),
-        h('div', { class: 'sub', text: it.description })),
-      it.usable && h('button', { class: 'btn small', type: 'button', text: 'Use', onclick: () => itemAction('inventory:use', { item: it.name }) }),
-      h('button', { class: 'btn small ghost', type: 'button', text: 'Discard', onclick: () => itemAction('inventory:discard', { item: it.name, count: 1 }) })));
-    const pct = Math.min(100, Math.round((inv.weight / inv.maxWeight) * 100));
-    body.replaceChildren(
-      rows.length ? h('div', { class: 'list' }, rows) : h('div', { class: 'empty', text: 'Your pockets are empty.' }),
-      h('div', { class: 'stat-line' }, h('span', { text: 'Weight' }), h('span', { text: `${(inv.weight / 1000).toFixed(1)} / ${(inv.maxWeight / 1000).toFixed(1)} kg` })),
-      h('div', { class: 'bar' }, h('i', { style: `width:${pct}%` })));
-  }
-
-  async function itemAction(name, payload) {
-    const res = await rpc(name, payload);
-    if (!res.ok) return toast(res.message, 'error');
-    if (res.data?.message) toast(res.data.message, 'success');
-    if (state.panel === 'inventory') renderInventory();
   }
 
   function renderShop(shop) {
@@ -944,7 +917,6 @@
     'hud:visible': () => renderHud(),
     'hud:toggle': () => { state.hudHidden = !state.hudHidden; renderHud(); },
     'toast': (p) => toast(p.message, p.kind),
-    'inventory:refresh': () => { if (state.panel === 'inventory') renderInventory(); },
   };
 
   window.addEventListener('message', (ev) => {
@@ -1044,9 +1016,6 @@
           return { ok: true, data: c };
         }
         case 'characters:switch': this.emit('characters:show', this.screen()); return { ok: true };
-        case 'inventory:get':
-          return { ok: true, data: { items: [{ name: 'bread', label: 'Bread', count: 3, weight: 250, usable: true, description: 'A fresh loaf.' }, { name: 'phone', label: 'Phone', count: 1, weight: 200, usable: false, description: 'A prepaid smartphone.' }], weight: 950, maxWeight: 25000 } };
-        case 'inventory:use': return { ok: true, data: { message: 'Used item.' } };
         case 'shops:buy': case 'shops:sell': return { ok: true, data: { message: 'Done (mock).' } };
         default: return { ok: true, data: {} };
       }
@@ -1055,7 +1024,7 @@
       if ($('#devbar')) return;
       const bar = h('div', { id: 'devbar', style: 'position:absolute;left:18px;top:18px;display:flex;gap:6px' },
         h('button', { class: 'btn small', type: 'button', text: 'creator', onclick: () => handlers['creator:open'](this.creatorData()) }),
-        ['inventory', 'shop', 'settings'].map((p) => h('button', {
+        ['shop', 'settings'].map((p) => h('button', {
           class: 'btn small', type: 'button', text: p,
           onclick: () => handlers['panel:open']({ panel: p, data: p === 'shop' ? { id: 'general', label: '24/7 Supermarket', payWith: 'cash', balance: { cash: 420, bank: 8150 }, owned: { bread: 3 }, items: [{ item: 'bread', label: 'Bread', buy: 6, sell: 2 }, { item: 'coffee', label: 'Coffee', buy: 5 }] } : null }),
         })));

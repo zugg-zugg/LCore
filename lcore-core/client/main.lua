@@ -5,7 +5,7 @@ local P, RPC, Push, UI = LCoreClient.Platform, LCoreClient.RPC, LCoreClient.Push
 
 local state = {
     stage = 'boot',     -- boot | auth | select | playing
-    panel = nil,        -- open side panel while playing (inventory, shop, settings)
+    panel = nil,        -- open side panel while playing (shop, settings)
     character = nil,
     allowRegistration = true,
 }
@@ -219,9 +219,6 @@ Push.on('characters:refresh', function(data)
     if state.stage == 'select' then UI.send('characters:refresh', data) end
 end)
 
-Push.on('inventory:changed', function(data)
-    if state.panel == 'inventory' then UI.send('inventory:refresh', data) end
-end)
 
 -- Side panels while playing ----------------------------------------------
 

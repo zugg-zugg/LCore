@@ -100,8 +100,8 @@ LCore.Tests.suite('economy', function(t)
 
     t.test('balance cap is enforced', function(a)
         local saved = cfg.maxBalance
-        cfg.maxBalance = balance(bob).cash + 10
-        local res = E.addMoney(bob.characterId, 'cash', 11, 'x')
+        cfg.maxBalance = balance(bob).bank + 10
+        local res = E.addMoney(bob.characterId, 'bank', 11, 'x')
         cfg.maxBalance = saved
         a.fails(res, 'balance_limit')
     end)
