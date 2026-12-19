@@ -1,6 +1,7 @@
-// LCore UI kit: shared controls and the window engine for every in-game overlay.
-// The source lives in lcore-ui/ at the repository root; tools/sync-lcore-ui.sh copies it into each
-// resource's web/kit/ folder. Edit it there, not in the copies.
+// LCore UI controls: the window engine and form controls for LCore overlays (RPChat first).
+// Loaded after the kit: nui://lcore-ui/kit/lcore.css, controls.css, lcore.js, controls.js.
+// The look comes from controls.css, which reads only the --lc- tokens of kit/lcore.css,
+// so the controls follow the player's light/dark theme like every other LCore page.
 //
 // window.LKit = { icon, numberField, dropdown, toggle, segmented, makeWindow, toast, dialog }
 // Every control returns { el, set(value), get(), disable(on) }. Text given to the kit is

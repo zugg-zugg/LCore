@@ -73,7 +73,9 @@ async function runMode(mode, manifest, testFiles) {
     await load('tests/lib.lua', read(path.join(TESTS, 'lib.lua')));
     await lua.doString(`Mock.dbMode = '${mode}'`);
     for (const rel of [...manifest.shared, ...manifest.server]) await load(rel, read(path.join(RESOURCE, rel)));
-    for (const rel of manifest.client) await load(rel, read(path.join(RESOURCE, rel)), true);
+    // '@other-resource/path' is a file of a sibling resource (lcore-ui's theme bridge).
+    const fileOf = (rel) => rel.startsWith('@') ? path.join(RESOURCE, '..', rel.slice(1)) : path.join(RESOURCE, rel);
+    for (const rel of manifest.client) await load(rel, read(fileOf(rel)), true);
     await load('tools/logsearch.lua', read(path.join(RESOURCE, 'tools', 'logsearch.lua')), true);
     await lua.doString('Mock.advance(10)'); // runs server/main.lua's boot thread
     for (const f of testFiles) await load(`tests/${f}`, read(path.join(TESTS, f)));

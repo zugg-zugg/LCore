@@ -487,7 +487,7 @@
 
   function renderSettings() {
     const body = $('#panel-body');
-    const s = { scale: 1, hudPosition: state.config.ui.hud.position, hudVisible: true, accent: state.config.ui.theme.accent, ...state.settings };
+    const s = { scale: 1, hudPosition: state.config.ui.hud.position, hudVisible: true, accent: themeAccent(), ...state.settings };
     const sections = [];
 
     if (state.config.ui.allowPlayerCustomization) {
@@ -506,7 +506,7 @@
           h('label', { class: 'field' }, h('span', { text: 'HUD' }), visible)),
         h('label', { class: 'field' }, h('span', { text: 'Accent colour' }), accent),
         h('div', { class: 'row' },
-          h('button', { class: 'btn primary', type: 'button', text: 'Save', onclick: () => saveSettings({ scale: Number(scale.value), hudPosition: position.value, hudVisible: visible.value === '1', accent: accent.value }) }),
+          h('button', { class: 'btn primary', type: 'button', text: 'Save', onclick: () => saveSettings({ scale: Number(scale.value), hudPosition: position.value, hudVisible: visible.value === '1', accent: accent.value.toLowerCase() === themeAccent().toLowerCase() ? undefined : accent.value }) }),
           h('button', { class: 'btn ghost', type: 'button', text: 'Reset', onclick: () => saveSettings({}) }))));
     }
 
@@ -543,10 +543,21 @@
     body.replaceChildren(...sections);
   }
 
+  // The accent the page starts from: the server's (config/ui.lua theme.accent), else the
+  // kit's pink for the current light/dark theme.
+  function themeAccent() {
+    const fromConfig = state.config.ui.theme?.accent;
+    if (/^#[0-9a-f]{6}$/i.test(fromConfig || '')) return fromConfig;
+    const pink = getComputedStyle(document.documentElement).getPropertyValue('--lc-pink').trim();
+    return /^#[0-9a-f]{6}$/i.test(pink) ? pink : '#ff7eb6';
+  }
+
   function saveSettings(next) {
     state.settings = next;
     post('settings', next);
-    document.documentElement.style.setProperty('--accent', next.accent || state.config.ui.theme.accent);
+    const root = document.documentElement.style;
+    root.removeProperty('--accent');
+    if (state.config.ui.theme?.accent) root.setProperty('--accent', state.config.ui.theme.accent);
     applyTheme();
     toast('Settings saved.', 'success');
   }

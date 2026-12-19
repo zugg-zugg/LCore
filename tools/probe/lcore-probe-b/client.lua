@@ -29,8 +29,8 @@ RegisterNetEvent('lcore-probe:runClient', function()
             return send('page loads kit from nui://lcore-ui', false, 'the page never reported (is lcore-ui started?)')
         end
         local p = pageResult
-        send('page loads kit.css from nui://lcore-ui', p.css == true, 'accent token = ' .. tostring(p.accent))
-        send('page loads kit.js from nui://lcore-ui', p.js == true, p.js and 'window.LKit present' or 'window.LKit missing')
+        send('page loads kit/controls.css from nui://lcore-ui', p.css == true, 'accent token = ' .. tostring(p.accent))
+        send('page loads kit/controls.js from nui://lcore-ui', p.js == true, p.js and 'window.LKit present' or 'window.LKit missing')
         send('kit font (Inter) loads across resources', p.font == true, tostring(p.fontStatus))
     end)
 end)

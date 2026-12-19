@@ -4,7 +4,7 @@ lua54 'yes'
 
 name 'lcore-rpchat'
 description 'LCore RPChat: configurable roleplay text chat for VI:MP'
-version '1.3.0'
+version '1.4.0'
 
 -- Pure helpers used by both sides.
 shared_scripts {
@@ -36,7 +36,12 @@ server_scripts {
     'server/main.lua',
 }
 
+-- The page's look, light/dark theme and window controls come from lcore-ui's kit, loaded
+-- across resources (nui://lcore-ui/kit/...). The bridge passes the player's theme to the page.
+dependencies { 'lcore-ui' }
+
 client_scripts {
+    '@lcore-ui/client/bridge.lua',
     'client/adapter.lua',
     'client/keys.lua',
     'client/main.lua',
@@ -48,10 +53,4 @@ files {
     'web/index.html',
     'web/style.css',
     'web/app.js',
-    -- The shared LCore UI kit, copied from lcore-ui/ by tools/sync-lcore-ui.sh.
-    'web/kit/kit.css',
-    'web/kit/kit.js',
-    'web/kit/fonts/Inter-latin.woff2',
-    'web/kit/fonts/Inter-latin-ext.woff2',
-    'web/kit/fonts/Inter-LICENSE.txt',
 }
