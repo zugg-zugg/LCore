@@ -48,5 +48,20 @@ add_ace group.admin lcore.admin allow
 # manager, leaddev, leadadmin, lorelead, admin, dev, gamemaster, moderator, support.
 add_ace resource.lcore-core command.add_ace allow
 
+# Discord (lcore-discord): who may join by Discord role, and Discord roles as staff roles.
+# Players link their Discord once in the VI:MP launcher (Settings > Discord account).
+#ensure lcore-discord
+# The bot token in a file of its own, never in a repository: it holds `set lcore_discord_token "..."`
+# (always `set`: setr and sets would send it to players).
+#exec secrets.cfg
+#set lcore_discord_guild "YOUR_DISCORD_SERVER_ID"
+# anyone | linked | member | role (role: any one of lcore_discord_join_roles)
+#set lcore_discord_join "anyone"
+#set lcore_discord_join_roles "WHITELIST_ROLE_ID"
+#set lcore_discord_roles "ADMIN_ROLE_ID=admin,MODERATOR_ROLE_ID=moderator"
+#add_ace resource.lcore-discord command.add_principal allow
+#add_ace resource.lcore-discord command.remove_principal allow
+#add_ace group.admin command.discord allow
+
 # In-server test suite (writes and then removes temporary rows). Dev servers only.
 set lcore_tests 1
