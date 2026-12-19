@@ -28,3 +28,9 @@ adapted with his permission:
 
 Each ported file names the dashing resource it comes from in its header.
 Thanks, Dashing.
+
+lcore-discord is based on Atomik0's vimp-discord (part of vimp-essentials,
+https://github.com/Atomik0/vimp-essentials), MIT licensed: the verified
+discord:<id> identifier, the bot's member lookups, the join rules and roles
+given as principals. Its licence is kept in lcore-discord/LICENSE-vimp-discord.
+Thanks, Atomik0.

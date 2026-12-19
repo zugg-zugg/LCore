@@ -18,7 +18,7 @@ const { LuaFactory } = require('wasmoon');
 const ROOT = path.resolve(path.join(__dirname, '..', '..'));
 // Start order, as server.cfg ensures them.
 const RESOURCES = ['lcore-core', 'lcore-economy', 'lcore-inventory', 'lcore-shops', 'lcore-jobs',
-  'lcore-appearance', 'lcore-devtools', 'lcore-admin'];
+  'lcore-appearance', 'lcore-devtools', 'lcore-admin', 'lcore-discord'];
 const HARNESS = path.join(__dirname, 'harness');
 const read = (p) => fs.readFileSync(p, 'utf8');
 function globToRegex(pattern) {

@@ -241,12 +241,16 @@ function GetPlayerName(id) local p = H.players[tonumber(id)] return p and p.name
 function GetPlayerIdentifierByType(id, kind)
     local p = H.players[tonumber(id)]
     if p and kind == 'license' then return p.license end
+    if p and kind == 'discord' then return p.discord end
     return nil
 end
 
 function GetPlayerIdentifiers(id)
     local p = H.players[tonumber(id)]
-    return p and { p.license, 'ip:127.0.0.1' } or {}
+    if not p then return {} end
+    local ids = { p.license, 'ip:127.0.0.1' }
+    if p.discord then ids[#ids + 1] = p.discord end
+    return ids
 end
 
 function DropPlayer(id, reason)
