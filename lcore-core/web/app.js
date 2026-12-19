@@ -256,12 +256,18 @@
     }
   }
 
+  // The loading screen goes up before the request: the server pushes the spawn before it
+  // answers, and the game can hide the screen before this answer reaches the page, so showing
+  // it after the answer could cover the world for good.
   async function playCharacter(c, btn) {
     btn.disabled = true;
+    showScreen('spawning');
     const res = await rpc('characters:select', { id: c.id });
     btn.disabled = false;
-    if (!res.ok) return toast(res.message, 'error');
-    showScreen('spawning');
+    if (!res.ok) {
+      if (state.stage !== 'playing') showScreen('select');
+      return toast(res.message, 'error');
+    }
   }
 
   function confirmDelete(c) {
